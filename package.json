@@ -1,0 +1,15 @@
+{
+  "name": "zero-jjs-builder",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Standalone JJS map saver and verified build queue",
+  "engines": { "node": ">=24 <25" },
+  "scripts": { "build": "node build.cjs", "test": "node tests/smoke.cjs" },
+  "devDependencies": { "fengari": "0.1.4" },
+  "overrides": {
+    "readline-sync": "1.4.10",
+    "sprintf-js": "1.1.1",
+    "tmp": "0.0.33",
+    "os-tmpdir": "1.0.2"
+  }
+}

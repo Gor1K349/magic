@@ -1,0 +1,16 @@
+{
+  "BatchPropertyCommands": 1318,
+  "CoincidentCreations": "serialized",
+  "CreateRetryCount": 0,
+  "DictionaryByteExact": 189,
+  "Environment": "Fengari Lua 5.3 with modeled server; not Roblox",
+  "Geometry": 528,
+  "LogicBlocks": 1011,
+  "NormalPropertyCommands": 8896,
+  "QueueCancellationCleanup": true,
+  "QueueWindowMax": 4,
+  "RejectionPreflight": true,
+  "Success": true,
+  "Syntax": "Lua 5.3 parsed; Luau-compatible subset",
+  "ScriptSHA256": "c85610c3af049fd889f94d3b182ccb04e7dba3ab0815f977581527a59989e644"
+}

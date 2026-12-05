@@ -1,0 +1,464 @@
+-- zero JJS Builder 0.1.0; standalone, no upstream AutoBuilder code or UI library.
+local PROFILE={PlaceId=9391468976,PlaceVersion=3695,Timeout=8,RetryCount=2,MaxParts=20000}
+local MODES={Normal={Delay=0.08,Window=1,Batch=1},Rapid={Delay=0.04,Window=2,Batch=16},Batch={Delay=0.03,Window=4,Batch=48}}
+assert(game.PlaceId==PROFILE.PlaceId,"zero: открой Jujutsu Shenanigans")
+assert(game.PlaceVersion==PROFILE.PlaceVersion,"zero: версия игры отличается от проверенного профиля 3695")
+local env=type(getgenv)=="function"and getgenv()or _G
+local old=env.ZeroJJSBuilder
+assert(not(old and old.busy),"zero: сначала останови текущую постройку")
+if old and old.close then old.close()end
+assert(not(env.ZeroJJSLogicFix or(env.RobloxCore and env.RobloxCore.State and env.RobloxCore.State.isBuilding)),"zero: закрой панель старого исправления и останови старый AutoBuilder")
+assert(type(readfile)=="function"and type(writefile)=="function","zero: нужны readfile/writefile")
+local Http=game:GetService("HttpService")
+local Players=game:GetService("Players")
+local UIS=game:GetService("UserInputService")
+local RS=game:GetService("ReplicatedStorage")
+local player=assert(Players.LocalPlayer,"Client required")
+local remote=assert(RS:WaitForChild("Remotes",10),"Remotes missing"):WaitForChild("BuildEvent",10)
+assert(remote and remote:IsA("RemoteEvent"),"BuildEvent missing")
+local modules=assert(RS:WaitForChild("Modules",10),"Modules missing")
+local codec=require(assert(modules:WaitForChild("Base64",10),"Base64 missing"))
+assert(type(codec.to_zstd)=="function","Base64.to_zstd missing")
+local map=assert(workspace:FindFirstChild("Map"),"Workspace.Map missing")
+local coreRoot=assert(map:FindFirstChild("Core"),"Map.Core missing"):FindFirstChild("Buildable")
+local destructRoot=assert(map:FindFirstChild("Destructible"),"Map.Destructible missing"):FindFirstChild("Buildable")
+local logicRoot=assert(workspace:FindFirstChild("Logic"),"Workspace.Logic missing")
+assert(coreRoot and destructRoot,"Buildable folders missing")
+local config={Mode="Batch",Delay=0.03,CopyLogicBlocks=true,SaveWorldPosition=true,OriginalPosition=true,PreviewEnabled=true,Offset={0,0,-25},Rotation=0,RollbackOnError=true,GroundSnap=false}
+local configPath="zero_jjs_builder_config.json"
+if type(isfile)=="function"and isfile(configPath)then
+    local ok,saved=pcall(function()return Http:JSONDecode(readfile(configPath))end)
+    if ok and type(saved)=="table"then
+        if MODES[saved.Mode]then config.Mode=saved.Mode;config.Delay=MODES[saved.Mode].Delay end
+        if type(saved.Delay)=="number"and saved.Delay>=0.01 and saved.Delay<=2 then config.Delay=saved.Delay end
+        if type(saved.Rotation)=="number"and saved.Rotation==saved.Rotation and math.abs(saved.Rotation)<=36000 then config.Rotation=saved.Rotation end
+        if type(saved.Offset)=="table"and #saved.Offset==3 then
+            local valid=true;for _,n in ipairs(saved.Offset)do if type(n)~="number"or n~=n or math.abs(n)>100000 then valid=false end end
+            if valid then config.Offset=saved.Offset end
+        end
+        for k,v in pairs(config)do if type(v)=="boolean"and type(saved[k])=="boolean"then config[k]=saved[k]end end
+    end
+end
+local state={busy=false,paused=false,cancel=false,created={},data=nil,preview=nil,connections={},lastReport=nil}
+env.ZeroJJSBuilder=state
+local gui=Instance.new("ScreenGui")
+gui.Name,gui.ResetOnSpawn,gui.DisplayOrder="ZeroJJSBuilder",false,104
+local panel=Instance.new("Frame")
+panel.Size,panel.Position=UDim2.fromOffset(530,600),UDim2.fromOffset(28,85)
+panel.BackgroundColor3,panel.BorderSizePixel=Color3.fromRGB(20,23,30),0
+panel.Parent=gui
+local corner=Instance.new("UICorner");corner.CornerRadius=UDim.new(0,12);corner.Parent=panel
+local function widget(parent,class,text,x,y,w,h)
+    local v=Instance.new(class)
+    v.Size,v.Position=UDim2.fromOffset(w,h),UDim2.fromOffset(x,y)
+    v.BackgroundColor3,v.BorderSizePixel=Color3.fromRGB(43,49,62),0
+    v.TextColor3,v.Font,v.TextSize=Color3.new(0.94,0.96,1),Enum.Font.Gotham,14
+    v.Text,v.TextWrapped,v.Parent=text,true,parent
+    return v
+end
+local title=widget(panel,"TextButton","zero | JJS Builder 0.1.0",14,10,448,34)
+title.BackgroundTransparency=1
+local closeButton=widget(panel,"TextButton","×",478,10,36,34)
+local status=widget(panel,"TextLabel","Готово. Загрузи файл или сохрани текущую карту.",14,478,502,62)
+status.BackgroundTransparency=1
+local details=widget(panel,"TextLabel","",14,542,502,45);details.BackgroundTransparency=1
+local bodies,tabs={},{ }
+for i,name in ipairs({"Build","Stealer","Options"})do
+    tabs[name]=widget(panel,"TextButton",name,14+(i-1)*169,54,164,36)
+    local body=Instance.new("Frame");body.Size,body.Position=UDim2.fromOffset(502,370),UDim2.fromOffset(14,100)
+    body.BackgroundTransparency,body.Visible,body.Parent=1,name=="Build",panel;bodies[name]=body
+end
+local function connect(signal,fn)local c=signal:Connect(fn);state.connections[#state.connections+1]=c;return c end
+for name,b in pairs(tabs)do connect(b.MouseButton1Click,function()for n,body in pairs(bodies)do body.Visible=n==name end end)end
+local function log(text)
+    state.message=text
+    if gui.Parent then status.Text=text end
+    print("[zero builder] "..text)
+end
+local lastProgress=0
+local function progress(phase,i,n)
+    state.phase=phase
+    if os.clock()-lastProgress>0.15 or i==n then lastProgress=os.clock();log(phase..": "..i.." / "..n)end
+end
+local function cf(v)return CFrame.new(table.unpack(v))end
+local function vec(v)return Vector3.new(table.unpack(v))end
+local function color(v)return Color3.new(table.unpack(v))end
+local function components(v)return {v:GetComponents()}end
+local function pack(v)
+    local t=typeof(v)
+    if t=="CFrame"then return {type=t,values=components(v)}end
+    if t=="Vector3"then return {type=t,values={v.X,v.Y,v.Z}}end
+    if t=="Color3"then return {type=t,values={v.R,v.G,v.B}}end
+    assert(t=="nil"or t=="boolean"or t=="number"or t=="string","Unsupported attribute: "..t)
+    return v
+end
+local function cframeMatches(a,b)
+    if typeof(a)~="CFrame"then return false end
+    local aa,bb=components(a),components(b)
+    for i=1,12 do if math.abs(aa[i]-bb[i])>(i<=3 and 0.025 or 0.001)then return false end end
+    return true
+end
+local Logic=makeLogicProfile({decode=function(s)return Http:JSONDecode(s)end,compress=function(s)return codec.to_zstd(s)end,cf=cf,vec=vec})
+local function gate()
+    if state.cleanup then return end
+    local start=os.clock()
+    while state.paused and not state.cancel do task.wait(0.05)end
+    if state.job then state.job.PausedSeconds=state.job.PausedSeconds+(os.clock()-start)end
+    assert(not state.cancel,"Отменено пользователем")
+end
+local function activeClock()return os.clock()-(state.job and state.job.PausedSeconds or 0)end
+local function awaitRead(predicate)
+    local deadline=activeClock()+PROFILE.Timeout
+    repeat
+        gate()
+        local ok,value=pcall(predicate)
+        if ok and value then return true end
+        task.wait(0.035)
+    until activeClock()>=deadline
+    return false
+end
+local nextSend=0
+local function send(args)
+    gate()
+    local delay=nextSend-os.clock()
+    if delay>0 then task.wait(delay)end
+    local interval=math.max(config.Delay,state.job and state.job.AdaptiveDelay or 0)
+    nextSend=os.clock()+interval
+    remote:FireServer(table.unpack(args,1,args.n))
+    if state.job then state.job.Commands=state.job.Commands+1 end
+end
+local function apply(label,args,predicate)
+    for attempt=0,PROFILE.RetryCount do
+        send(args)
+        if awaitRead(predicate)then return end
+        gate()
+        if attempt==PROFILE.RetryCount then break end
+        state.job.AdaptiveDelay=math.min(0.5,math.max(0.05,state.job.AdaptiveDelay*2))
+        state.job.Retries=state.job.Retries+1
+        log(label..": нет подтверждения; замедление и повтор "..(attempt+1))
+    end
+    error(label..": сервер не подтвердил изменение")
+end
+local function poseMatches(p,pose,size)return p.Parent and cframeMatches(p.CFrame,pose)and(p.Size-vec(size)).Magnitude<0.025 end
+local function sound(p)local a=p:FindFirstChild("Core");return a and a:FindFirstChild("Sound")end
+local function logicMatches(part,p,L)
+    if p.SoundProperty then local s=sound(part);return s and L.Equal(s[p.SoundProperty],p.Expected)end
+    if p.Destination then local d=part:FindFirstChild("Dest");return d and cframeMatches(d.CFrame,p.Value)end
+    if p.Attribute=="Des"then return cframeMatches(part:GetAttribute("Des"),p.Value)end
+    local actual=pack(part:GetAttribute(p.Attribute))
+    if p.Attribute=="Dict"then
+        local ok,a=pcall(function()return Http:JSONDecode(actual)end)
+        return ok and L.Equal(a,Http:JSONDecode(p.Expected))
+    end
+    return L.Equal(actual,p.Expected)
+end
+local createMany=makeCreateQueue({
+    gate=gate,clock=activeClock,timeout=function()return PROFILE.Timeout end,sleep=function()task.wait()end,
+    window=function()return MODES[config.Mode].Window end,
+    subscribe=function(arrived)
+        local connections={}
+        for _,root in ipairs({coreRoot,destructRoot,logicRoot})do connections[#connections+1]=root.ChildAdded:Connect(arrived)end
+        return function()for _,c in ipairs(connections)do c:Disconnect()end end
+    end,
+    matches=function(p,r)
+        if not p:IsA("BasePart")or p.ClassName~=r.ClassName then return false end
+        if r.Kind=="logic"then if p.Parent~=logicRoot or p.Name~=r.Name then return false end
+        elseif p.Parent~=coreRoot and p.Parent~=destructRoot then return false end
+        return(p.Position-r.CFrame.Position).Magnitude<0.025
+    end,
+    overlaps=function(a,b)return a.Kind==b.Kind and a.ClassName==b.ClassName and(a.CFrame.Position-b.CFrame.Position).Magnitude<0.06 end,
+    create=function(r)send({n=3,"Create",r.Name,r.CFrame.Position})end,
+    owned=function(p)state.created[#state.created+1]=p;state.job.ConfirmedCreated=(state.job.ConfirmedCreated or 0)+1 end,
+    progress=function(i,n)progress(state.phase or "Создание",i,n)end,
+    unacknowledged=function(pending)
+        state.job.PendingCreate={}
+        for _,p in ipairs(pending)do
+            state.job.PendingCreate[#state.job.PendingCreate+1]={Index=p.Index,Name=p.Request.Name,Kind=p.Request.Kind,Position=pack(p.Request.CFrame.Position)}
+        end
+    end,
+})
+local function references(bundle,parts)
+    local targets={};for i,b in ipairs(bundle.Blocks)do targets[b.SourceId]=parts[i]end
+    assert(awaitRead(function()
+        local root=workspace:FindFirstChild("LogicData");root=root and root:FindFirstChild("CustomChar")
+        for _,r in ipairs(bundle.References or{})do
+            if not root then return false end
+            local found=false
+            for _,obj in ipairs(root:GetChildren())do if obj:IsA("ObjectValue")and obj.Name==r.Name and obj.Value==targets[r.TargetSourceId]then found=true;break end end
+            if not found then return false end
+        end
+        return true
+    end),"Сервер не восстановил реестр Character")
+end
+local Transfer=makeTransfer({
+    cf=cf,vec=vec,color=color,pack=pack,gate=gate,await=awaitRead,apply=apply,progress=progress,createMany=createMany,
+    encode=function(v)return Http:JSONEncode(v)end,valueKey=function(v)return Http:JSONEncode(pack(v))end,
+    batchSize=function()return MODES[config.Mode].Batch end,
+    materialExists=function(name)return Enum.Material[name]~=nil end,
+    poseMatches=poseMatches,logicMatches=logicMatches,verifyReferences=references,
+    isBreakable=function(p)return p:IsDescendantOf(destructRoot)end,
+    decalMatches=function(p,d)
+        for _,v in ipairs(p:GetChildren())do
+            if v:IsA("Decal")and v.Texture==d.Texture and v.Face.Name==d.Face and math.abs(v.Transparency-(d.Transparency or 0))<0.001 and(not d.Color3 or Logic.Equal(pack(v.Color3).values,d.Color3))then return true end
+        end
+        return false
+    end,
+},Logic)
+local function snapshotLogic()
+    local bundle={Format=Logic.Profile.Format,Source={PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,ClientVisibleOnly=true},Blocks={},References={}}
+    local ids={}
+    for _,p in ipairs(logicRoot:GetChildren())do
+        gate();assert(p:IsA("Part"),"Unsupported logic root: "..p.ClassName)
+        local b={Name=p.Name,ClassName=p.ClassName,SourceId=#bundle.Blocks+1,WorldCFrame=components(p.CFrame),Size=pack(p.Size).values,Color=pack(p.Color).values,Attributes={}}
+        for k,v in pairs(p:GetAttributes())do b.Attributes[k]=pack(v)end
+        local dest=p:FindFirstChild("Dest");if dest and dest:IsA("BasePart")then b.Destination=components(dest.CFrame)end
+        if p.Name=="Sound"then
+            local s=assert(sound(p),"Core.Sound missing")
+            b.Sound={SoundId=s.SoundId,Volume=s.Volume,RollOffMaxDistance=s.RollOffMaxDistance,Looped=s.Looped}
+        end
+        bundle.Blocks[#bundle.Blocks+1]=b;ids[p]=b.SourceId
+        if #bundle.Blocks%100==0 then task.wait()end
+    end
+    local folder=workspace:FindFirstChild("LogicData");folder=folder and folder:FindFirstChild("CustomChar")
+    if folder then for _,r in ipairs(folder:GetChildren())do if r:IsA("ObjectValue")and ids[r.Value]then bundle.References[#bundle.References+1]={Name=r.Name,TargetSourceId=ids[r.Value]}end end end
+    Logic.Validate(bundle);return bundle
+end
+local function snapshot()
+    assert(not workspace.StreamingEnabled,"StreamingEnabled: полнота карты не подтверждена; сохранение остановлено")
+    local data={Format="ZeroJJSMapV1",Source={PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion},UseWorldCoordinates=true,Parts={},Decals={}}
+    for _,root in ipairs({coreRoot,destructRoot})do
+        for _,p in ipairs(root:GetDescendants())do
+            gate()
+            if p:IsA("BasePart")then
+                local rec={ClassName=p.ClassName,CFrame=components(p.CFrame),Size=pack(p.Size).values,Color=pack(p.Color).values,Material=p.Material.Name,Transparency=p.Transparency,Reflectance=p.Reflectance,CanCollide=p.CanCollide,CastShadow=p.CastShadow,Breakable=root==destructRoot}
+                if p:IsA("Part")then rec.Shape=p.Shape.Name end
+                if p:IsA("SpawnLocation")then rec.Neutral=p.Neutral;rec.Shape=p.Shape.Name end
+                data.Parts[#data.Parts+1]=rec
+                for _,ch in ipairs(p:GetChildren())do
+                    if ch:IsA("Decal")then data.Decals[#data.Decals+1]={PartIndex=#data.Parts,ClassName="Decal",Face=ch.Face.Name,Texture=ch.Texture,Transparency=ch.Transparency,Color3=pack(ch.Color3).values}end
+                end
+                assert(#data.Parts<=PROFILE.MaxParts,"Too many parts")
+                if #data.Parts%100==0 then task.wait()end
+            end
+        end
+    end
+    if config.CopyLogicBlocks then data.LogicBlocks=snapshotLogic()end
+    Transfer.Validate(data)
+    if not config.SaveWorldPosition then
+        -- Normalize the complete map together while retaining compatible world CFs.
+        local origin=data.Parts[1]and cf(data.Parts[1].CFrame)or(data.LogicBlocks and data.LogicBlocks.Blocks[1]and cf(data.LogicBlocks.Blocks[1].WorldCFrame))or CFrame.new()
+        local shift=origin:Inverse()
+        for _,p in ipairs(data.Parts)do p.CFrame=components(shift*cf(p.CFrame))end
+        for _,b in ipairs(data.LogicBlocks and data.LogicBlocks.Blocks or{})do
+            b.WorldCFrame=components(shift*cf(b.WorldCFrame))
+            if b.Attributes.Des then b.Attributes.Des.values=components(shift*cf(b.Attributes.Des.values))end
+            if b.Destination then b.Destination=components(shift*cf(b.Destination))end
+        end
+        data.ZeroNormalized=true
+    end
+    return data
+end
+local function previewClear()if state.preview then state.preview:Destroy();state.preview=nil end;state.previewShift=nil end
+local function transform()
+    if config.OriginalPosition then return CFrame.new()end
+    local character=assert(player.Character,"Character missing")
+    local root=assert(character:FindFirstChild("HumanoidRootPart"),"HumanoidRootPart missing")
+    local data=assert(state.data,"Load a map first")
+    local first=data.Parts[1]and cf(data.Parts[1].CFrame)or(data.LogicBlocks and data.LogicBlocks.Blocks[1]and cf(data.LogicBlocks.Blocks[1].WorldCFrame))or CFrame.new()
+    local shift=root.CFrame*CFrame.new(table.unpack(config.Offset))*CFrame.Angles(0,math.rad(config.Rotation),0)*first:Inverse()
+    if config.GroundSnap then
+        local anchor=shift*first
+        local params=RaycastParams.new()
+        params.FilterType=Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances={character,coreRoot,destructRoot,logicRoot}
+        local hit=workspace:Raycast(anchor.Position+Vector3.new(0,200,0),Vector3.new(0,-1200,0),params)
+        assert(hit,"Ground Snap: поверхность не найдена")
+        local minimum=math.huge
+        local function bounds(pose,size)
+            for _,x in ipairs({-0.5,0.5})do for _,y in ipairs({-0.5,0.5})do for _,z in ipairs({-0.5,0.5})do
+                minimum=math.min(minimum,(pose*Vector3.new(size[1]*x,size[2]*y,size[3]*z)).Y)
+            end end end
+        end
+        for _,p in ipairs(data.Parts)do bounds(shift*cf(p.CFrame),p.Size)end
+        if minimum==math.huge then minimum=anchor.Position.Y end
+        shift=CFrame.new(0,hit.Position.Y-minimum,0)*shift
+    end
+    return shift
+end
+local function preview()
+    previewClear()
+    if not(config.PreviewEnabled and state.data)then return end
+    local model=Instance.new("Model");model.Name="ZeroJJSPreview";state.preview=model;model.Parent=workspace
+    local shift=transform()
+    state.previewShift=shift
+    local total=#state.data.Parts
+    local stride=math.max(1,math.ceil(total/1500))
+    for i=1,total,stride do
+        local r=state.data.Parts[i];local p=Instance.new("Part")
+        p.Anchored,p.CanCollide,p.CanTouch,p.CanQuery=true,false,false,false
+        p.Transparency,p.Material=math.max(0.65,r.Transparency),Enum.Material.ForceField
+        p.Color,p.CFrame,p.Size=color(r.Color),shift*cf(r.CFrame),vec(r.Size);p.Parent=model
+    end
+end
+local function rollback(startIndex)
+    startIndex=startIndex or 1
+    state.cleanup=true
+    local ok,err=pcall(function()
+        for start=startIndex,#state.created,48 do
+            local chunk={}
+            for i=start,math.min(start+47,#state.created)do if state.created[i].Parent then chunk[#chunk+1]=state.created[i]end end
+            if #chunk>0 then send({n=2,"Delete",chunk})end
+        end
+        assert(awaitRead(function()for i=startIndex,#state.created do if state.created[i].Parent then return false end end;return true end),"Delete not acknowledged")
+    end)
+    state.cleanup=false
+    if ok then for i=#state.created,startIndex,-1 do table.remove(state.created,i)end end
+    return ok,err
+end
+local function run(label,fn,isBuild)
+    if state.busy then log("Дождись завершения текущей операции");return end
+    state.busy,state.cancel,state.paused=true,false,false
+    state.job={Format="ZeroJJSReportV1",Operation=label,PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,StartedAt=os.time(),PausedSeconds=0,Commands=0,Retries=0,AdaptiveDelay=config.Delay,Success=false,OwnedAtStart=#state.created}
+    local started=os.clock()
+    task.spawn(function()
+        local ok,result=pcall(fn)
+        if ok then
+            state.job.Success=true;state.job.Result=result;log(label..": завершено")
+        else
+            state.job.Error=tostring(result)
+            if isBuild and config.RollbackOnError and #state.created>state.job.OwnedAtStart then
+                log("Ошибка: удаление подтверждённых новых блоков...")
+                state.job.RolledBack,state.job.RollbackError=rollback(state.job.OwnedAtStart+1)
+                if state.job.RollbackError then state.job.RollbackError=tostring(state.job.RollbackError)end
+            end
+            log(label..": "..tostring(result))
+        end
+        state.job.Duration=os.clock()-started-state.job.PausedSeconds
+        state.job.Created=#state.created
+        state.lastReport=state.job
+        local file="zero_jjs_report_"..os.time()..".json"
+        local saved,err=pcall(function()writefile(file,Http:JSONEncode(state.job))end)
+        if not saved then warn("zero: report write failed: "..tostring(err))end
+        details.Text="Команд: "..state.job.Commands.." | повторов: "..state.job.Retries.." | "..string.format("%.1f",state.job.Duration).." с | "..file
+        state.busy,state.paused=false,false
+    end)
+end
+local build=bodies.Build
+local filename=widget(build,"TextBox","zero_jjs_recovered.autov2",0,0,502,36);filename.ClearTextOnFocus=false
+local loadButton=widget(build,"TextButton","Load File",0,44,246,36)
+local listButton=widget(build,"TextButton","List Files",256,44,246,36)
+local modeButton=widget(build,"TextButton","Build Mode: Batch",0,88,502,36)
+local originalPosition=widget(build,"TextButton","[✓] Original Position",0,132,246,36)
+local previewButton=widget(build,"TextButton","Preview / обновить",256,132,246,36)
+local buildButton=widget(build,"TextButton","BUILD",0,178,502,55);buildButton.BackgroundColor3=Color3.fromRGB(27,107,87)
+local pauseButton=widget(build,"TextButton","Pause / Resume",0,244,160,40)
+local stopButton=widget(build,"TextButton","Stop",171,244,160,40)
+local destroyButton=widget(build,"TextButton","Destroy created",342,244,160,40)
+local hideButton=widget(build,"TextButton","Скрыть предпросмотр",0,294,502,36)
+local stealer=bodies.Stealer
+local stealerHint=widget(stealer,"TextLabel","Сохраняет Buildable и физические logic blocks текущей загруженной карты.",0,0,502,70);stealerHint.BackgroundTransparency=1
+local saveWorld=widget(stealer,"TextButton","[✓] Save World Position",0,84,502,40)
+local copyLogic=widget(stealer,"TextButton","[✓] Copy Logic Blocks",0,134,502,40)
+local saveButton=widget(stealer,"TextButton","STEAL CURRENT BUILD",0,190,502,60);saveButton.BackgroundColor3=Color3.fromRGB(160,49,58)
+local saveName=widget(stealer,"TextBox","",0,264,502,36);saveName.PlaceholderText="Имя файла (пусто — автоматически)";saveName.ClearTextOnFocus=false
+local options=bodies.Options
+local delayBox=widget(options,"TextBox","0.03",256,0,246,36);delayBox.ClearTextOnFocus=false
+local delayLabel=widget(options,"TextLabel","Build Delay, секунды",0,0,246,36);delayLabel.BackgroundTransparency=1
+local offsetBox=widget(options,"TextBox","0, 0, -25",256,48,246,36);offsetBox.ClearTextOnFocus=false
+local offsetLabel=widget(options,"TextLabel","Offset X, Y, Z",0,48,246,36);offsetLabel.BackgroundTransparency=1
+local rotationBox=widget(options,"TextBox","0",256,96,246,36);rotationBox.ClearTextOnFocus=false
+local rotationLabel=widget(options,"TextLabel","Rotation Y, градусы",0,96,246,36);rotationLabel.BackgroundTransparency=1
+local previewToggle=widget(options,"TextButton","[✓] Preview Enabled",0,142,502,32)
+local rollbackToggle=widget(options,"TextButton","[✓] Rollback On Error",0,182,502,32)
+local groundToggle=widget(options,"TextButton","[ ] Ground Snap",0,222,502,32)
+local settingsButton=widget(options,"TextButton","Save Settings",0,262,502,32)
+local optionHint=widget(options,"TextLabel","Normal: 1 / 1 · Rapid: 2 / 16 · Batch: 4 / 48\nОчередь создания / размер групп. NPC.Trig только сохраняется.",0,302,502,64);optionHint.BackgroundTransparency=1;optionHint.TextSize=13
+local function idle(fn)return function(...)if state.busy then log("Настройки заблокированы до завершения операции");return end;local ok,err=pcall(fn,...);if not ok then log(tostring(err))end end end
+local function flag(button,key,label)
+    button.Text=(config[key]and"[✓] "or"[ ] ")..label
+    connect(button.MouseButton1Click,idle(function()config[key]=not config[key];button.Text=(config[key]and"[✓] "or"[ ] ")..label;previewClear()end))
+end
+flag(originalPosition,"OriginalPosition","Original Position");flag(saveWorld,"SaveWorldPosition","Save World Position")
+flag(copyLogic,"CopyLogicBlocks","Copy Logic Blocks");flag(previewToggle,"PreviewEnabled","Preview Enabled");flag(rollbackToggle,"RollbackOnError","Rollback On Error")
+flag(groundToggle,"GroundSnap","Ground Snap")
+modeButton.Text="Build Mode: "..config.Mode;delayBox.Text=tostring(config.Delay)
+rotationBox.Text=tostring(config.Rotation);offsetBox.Text=table.concat(config.Offset,", ")
+connect(settingsButton.MouseButton1Click,idle(function()writefile(configPath,Http:JSONEncode(config));log("Настройки сохранены")end))
+connect(modeButton.MouseButton1Click,idle(function()
+    local nextMode={Normal="Rapid",Rapid="Batch",Batch="Normal"}
+    config.Mode=nextMode[config.Mode];config.Delay=MODES[config.Mode].Delay
+    modeButton.Text="Build Mode: "..config.Mode;delayBox.Text=tostring(config.Delay)
+end))
+connect(delayBox.FocusLost,idle(function()local n=tonumber(delayBox.Text);assert(n and n>=0.01 and n<=2,"Build Delay: 0.01–2 секунды");config.Delay=n end))
+connect(rotationBox.FocusLost,idle(function()local n=tonumber(rotationBox.Text);assert(n and n==n and math.abs(n)<=36000,"Некорректный угол");config.Rotation=n;previewClear()end))
+connect(offsetBox.FocusLost,idle(function()
+    local values={};for value in string.gmatch(offsetBox.Text,"[^,]+")do local n=tonumber(value);assert(n,"Offset: некорректное число");values[#values+1]=n end
+    assert(#values==3,"Offset: три числа через запятую")
+    for _,n in ipairs(values)do assert(n==n and math.abs(n)<=100000,"Некорректный Offset")end
+    config.Offset=values
+    previewClear()
+end))
+connect(loadButton.MouseButton1Click,function()run("Загрузка",function()
+    local path=filename.Text:match("^%s*(.-)%s*$");assert(path~="","Укажи имя файла")
+    local data=Http:JSONDecode(readfile(path));Transfer.Validate(data)
+    state.data=data
+    if data.ZeroNormalized then config.OriginalPosition=false;originalPosition.Text="[ ] Original Position"end
+    preview()
+    return {File=path,Parts=#data.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0}
+end)end)
+connect(listButton.MouseButton1Click,idle(function()
+    assert(type(listfiles)=="function","listfiles unavailable")
+    local names={};for _,path in ipairs(listfiles(""))do if path:match("%.autov2$")or path:match("%.zerojjs$")then names[#names+1]=path end end
+    table.sort(names);state.files=names
+    if #names==0 then log("Файлы .autov2 не найдены");return end
+    state.fileIndex=((state.fileIndex or 0)%#names)+1;filename.Text=names[state.fileIndex]
+    log("Файл "..state.fileIndex.." / "..#names..". Нажми List Files ещё раз для следующего.")
+end))
+connect(saveButton.MouseButton1Click,function()run("Сохранение",function()
+    local data=snapshot()
+    local name=saveName.Text:match("^%s*(.-)%s*$")
+    if name==""then name="zero_jjs_map_"..os.time()..".autov2"end
+    assert(not name:find("[/\\:]"),"Укажи только имя файла без папки")
+    if not name:match("%.autov2$")then name=name..".autov2"end
+    if type(isfile)=="function"then assert(not isfile(name),"Файл уже существует; выбери другое имя")end
+    writefile(name,Http:JSONEncode(data));filename.Text=name
+    log("Сохранён файл: "..name)
+    return {File=name,Parts=#data.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0}
+end)end)
+connect(buildButton.MouseButton1Click,function()run("Постройка",function()
+    assert(state.data,"Сначала Load File")
+    assert(#state.created==0,"Остались блоки прошлой постройки: сначала Destroy created или перезапуск скрипта")
+    local shift=state.previewShift or transform();previewClear()
+    return Transfer.Build(state.data,shift,config.CopyLogicBlocks)
+end,true)end)
+connect(previewButton.MouseButton1Click,idle(preview));connect(hideButton.MouseButton1Click,idle(previewClear))
+connect(pauseButton.MouseButton1Click,function()if state.busy then state.paused=not state.paused;log(state.paused and "Пауза"or"Продолжение")end end)
+connect(stopButton.MouseButton1Click,function()if state.busy then state.cancel=true;state.paused=false;log("Остановка...")end end)
+connect(destroyButton.MouseButton1Click,function()run("Удаление созданных блоков",function()local ok,err=rollback();assert(ok,err);return {Success=true}end)end)
+-- Dragging and folding keep controls usable without external UI dependencies.
+local drag
+connect(title.InputBegan,function(input)if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then drag={At=input.Position,Origin=panel.Position,Type=input.UserInputType}end end)
+connect(UIS.InputChanged,function(input)
+    if drag and(input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch)then
+        local delta=input.Position-drag.At
+        local camera=workspace.CurrentCamera;local viewport=camera and camera.ViewportSize or Vector2.new(1920,1080)
+        panel.Position=UDim2.fromOffset(math.clamp(drag.Origin.X.Offset+delta.X,0,math.max(0,viewport.X-80)),math.clamp(drag.Origin.Y.Offset+delta.Y,0,math.max(0,viewport.Y-40)))
+    end
+end)
+connect(UIS.InputEnded,function(input)if drag and input.UserInputType==drag.Type then drag=nil end end)
+local folded=false
+connect(title.MouseButton2Click,function()
+    folded=not folded;panel.Size=UDim2.fromOffset(530,folded and 50 or 600)
+    for _,v in ipairs(panel:GetChildren())do if v:IsA("GuiObject")and v~=title and v~=closeButton then
+        if folded then v:SetAttribute("ZeroWasVisible",v.Visible);v.Visible=false
+        else v.Visible=v:GetAttribute("ZeroWasVisible")~=false end
+    end end
+end)
+state.close=function()
+    if state.busy then state.cancel=true;state.paused=false;log("Остановка; после завершения нажми закрыть ещё раз");return end
+    previewClear();for _,c in ipairs(state.connections)do c:Disconnect()end
+    gui:Destroy();if env.ZeroJJSBuilder==state then env.ZeroJJSBuilder=nil end
+end
+connect(closeButton.MouseButton1Click,state.close)
+gui.Parent=assert(player:WaitForChild("PlayerGui",10),"PlayerGui missing")
+log("Готово. Stealer сохраняет карту; Build загружает .autov2. Режим Batch.")

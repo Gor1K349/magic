@@ -1,0 +1,214 @@
+-- Pure transfer engine. Roblox acquisition, networking and UI live in Runtime.
+return function(D,Logic)
+    local T={}
+    local function finite(v)return type(v)=="number" and v==v and math.abs(v)<math.huge end
+    local function tuple(v,n)
+        assert(type(v)=="table" and #v==n,"Invalid vector length")
+        for i=1,n do assert(finite(v[i]),"Invalid vector component")end
+    end
+    function T.Validate(data)
+        assert(type(data)=="table" and type(data.Parts)=="table","Missing Parts")
+        assert(#data.Parts<=20000,"Geometry count exceeds configured limit")
+        assert(data.UseWorldCoordinates==true,"Only world-coordinate .autov2 files are supported")
+        for i,p in ipairs(data.Parts)do
+            local label="Part "..i
+            assert((p.ClassName=="Part" or p.ClassName=="SpawnLocation") and (p.Shape==nil or p.Shape=="Block"),label..": no measured Create contract for this class/shape")
+            tuple(p.CFrame,12);tuple(p.Size,3);tuple(p.Color,3)
+            for _,x in ipairs(p.Size)do assert(x>0,label..": non-positive size")end
+            for _,x in ipairs(p.Color)do assert(x>=0 and x<=1,label..": invalid color")end
+            assert(type(p.Material)=="string" and D.materialExists(p.Material),label..": invalid material")
+            assert(finite(p.Transparency) and p.Transparency>=0 and p.Transparency<=1,label..": invalid transparency")
+            assert((p.Reflectance or 0)==0,label..": no observed setter for Reflectance")
+            assert(type(p.CanCollide)=="boolean",label..": invalid collision flag")
+            for _,key in ipairs({"CastShadow","Breakable","Neutral"})do
+                assert(p[key]==nil or type(p[key])=="boolean",label..": invalid "..key)
+            end
+        end
+        for _,d in ipairs(data.Decals or {})do
+            assert(type(d.PartIndex)=="number" and d.PartIndex%1==0 and data.Parts[d.PartIndex],"Invalid decal parent")
+            -- The measured Spawn Create reproduces its default decal. There is
+            -- no captured arbitrary-decal setter; fail before mutating anything.
+            assert(data.Parts[d.PartIndex].ClassName=="SpawnLocation" and d.Texture=="rbxasset://textures/SpawnLocation.png" and d.Face=="Top" and (d.Transparency or 0)==0,"No measured server contract for this decal")
+            if d.Color3 then tuple(d.Color3,3);assert(Logic.Equal(d.Color3,{1,1,1}),"Non-default spawn decal color")end
+        end
+        if data.LogicBlocks then Logic.Validate(data.LogicBlocks)end
+        return true
+    end
+    local function groups(list,key)
+        local result,index={},{}
+        for _,entry in ipairs(list)do
+            local k=key(entry)
+            local group=index[k]
+            if not group then group={};result[#result+1]=group;index[k]=group end
+            group[#group+1]=entry
+        end
+        return result
+    end
+    local function chunks(list)
+        local result={}
+        local size=D.batchSize()
+        for i=1,#list,size do
+            local chunk={}
+            for j=i,math.min(i+size-1,#list)do chunk[#chunk+1]=list[j]end
+            result[#result+1]=chunk
+        end
+        return result
+    end
+    local function selection(entries)
+        local result={}
+        for _,e in ipairs(entries)do result[#result+1]=e.Part end
+        return result
+    end
+    local function command(label,args,predicate)
+        D.gate();D.apply(label,args,predicate)
+    end
+    local function move(entries)
+        for _,chunk in ipairs(chunks(entries))do
+            local payload={}
+            for _,e in ipairs(chunk)do payload[#payload+1]={e.Part,e.CFrame,D.vec(e.Size)}end
+            command("Move",{n=2,"Move",payload},function()
+                for _,e in ipairs(chunk)do if not D.poseMatches(e.Part,e.CFrame,e.Size)then return false end end
+                return true
+            end)
+        end
+    end
+    local function property(entries,label,value,read,expected)
+        for _,chunk in ipairs(chunks(entries))do
+            local args={n=3,label,selection(chunk),value}
+            if label=="Collide"then args={n=4,"Collide",selection(chunk),expected=="CastShadow" and true or nil,value}end
+            command(label,args,function()
+                for _,e in ipairs(chunk)do if not Logic.Equal(read(e.Part),value)then return false end end
+                return true
+            end)
+        end
+    end
+    function T.Build(data,transform,copyLogic)
+        T.Validate(data)
+        local bundle=copyLogic and data.LogicBlocks or nil
+        -- Validate/encode every Dict before the first Create.
+        local plans={}
+        if bundle then for i,b in ipairs(bundle.Blocks)do D.gate();plans[i]=Logic.Plan(b,transform)end end
+        local requests={}
+        for i,p in ipairs(data.Parts)do requests[i]={Kind="geometry",Name=p.ClassName=="SpawnLocation" and "Spawn" or "Part",ClassName=p.ClassName,CFrame=transform*D.cf(p.CFrame),Size=p.Size,Record=p}end
+        D.progress("Создание геометрии",0,#requests)
+        local geometry=D.createMany(requests)
+        local entries={}
+        for i,r in ipairs(requests)do entries[i]={Part=geometry[i],CFrame=r.CFrame,Size=r.Size,Record=r.Record}end
+        move(entries)
+        local specs={
+            {"Color",function(p)return D.color(p.Color)end,function(p)return D.pack(p.Color).values end,function(p)return p.Color end},
+            {"Material",function(p)return p.Material end,function(p)return p.Material.Name end,function(p)return p.Material end},
+            {"Transparency",function(p)return tostring(p.Transparency)end,function(p)return p.Transparency end,function(p)return p.Transparency end},
+            {"Collide",function(p)return p.CanCollide end,function(p)return p.CanCollide end,function(p)return p.CanCollide end},
+        }
+        for _,spec in ipairs(specs)do
+            local grouped=groups(entries,function(e)return D.encode(spec[4](e.Record))end)
+            for _,group in ipairs(grouped)do
+                for _,chunk in ipairs(chunks(group))do
+                    local record=chunk[1].Record
+                    local payload=spec[2](record)
+                    local args={n=3,spec[1],selection(chunk),payload}
+                    if spec[1]=="Collide"then args={n=4,"Collide",selection(chunk),nil,payload}end
+                    command(spec[1],args,function()
+                        for _,e in ipairs(chunk)do if not Logic.Equal(spec[3](e.Part),spec[4](e.Record))then return false end end
+                        return true
+                    end)
+                end
+            end
+        end
+        for _,key in ipairs({"Breakable","CastShadow","Neutral"})do
+            local subset={}
+            for _,e in ipairs(entries)do if e.Record[key]~=nil then subset[#subset+1]=e end end
+            for _,group in ipairs(groups(subset,function(e)return tostring(e.Record[key])end))do
+                property(group,key=="CastShadow" and "Collide" or key,group[1].Record[key],function(p)
+                    if key=="Breakable"then return D.isBreakable(p)end
+                    return p[key]
+                end,key)
+            end
+        end
+        for _,d in ipairs(data.Decals or {})do
+            assert(D.await(function()return D.decalMatches(geometry[d.PartIndex],d)end),"Spawn decal differs from the save")
+        end
+        local logicParts={}
+        if bundle then
+            local logicRequests={}
+            for i,b in ipairs(bundle.Blocks)do logicRequests[i]={Kind="logic",Name=b.Name,ClassName=b.ClassName,CFrame=transform*D.cf(b.WorldCFrame),Size=b.Size}end
+            D.progress("Создание logic blocks",0,#logicRequests)
+            logicParts=D.createMany(logicRequests)
+            local le={}
+            for i,b in ipairs(bundle.Blocks)do le[i]={Part=logicParts[i],CFrame=logicRequests[i].CFrame,Size=b.Size,Record=b}end
+            for _,chunk in ipairs(chunks(le))do
+                command("Disconnect inputs",{n=4,"Inputs",selection(chunk),"",""},function()
+                    for _,e in ipairs(chunk)do if (e.Part:GetAttribute("I")or"")~="" or (e.Part:GetAttribute("O")or"")~=""then return false end end
+                    return true
+                end)
+            end
+            move(le)
+            local colorTypes={Mesh=true,Team=true,Move=true,PointLight=true,SpotLight=true,SurfaceLight=true}
+            local colored={}
+            for _,e in ipairs(le)do if colorTypes[e.Record.Name] and e.Record.Color then colored[#colored+1]=e end end
+            for _,group in ipairs(groups(colored,function(e)return D.encode(e.Record.Color)end))do
+                for _,chunk in ipairs(chunks(group))do
+                    local values=chunk[1].Record.Color
+                    command("Logic color",{n=3,"Color",selection(chunk),D.color(values)},function()
+                        for _,e in ipairs(chunk)do if not Logic.Equal(D.pack(e.Part.Color).values,values)then return false end end
+                        return true
+                    end)
+                end
+            end
+            local max=0
+            for _,plan in ipairs(plans)do max=math.max(max,#plan)end
+            for wave=1,max do
+                local items={}
+                for i,plan in ipairs(plans)do if plan[wave]then items[#items+1]={Part=logicParts[i],Plan=plan[wave],Index=i}end end
+                local grouped=groups(items,function(e)
+                    -- Dict is single-selection in the measured native editor.
+                    if e.Plan.Command=="Dict"then return "Dict:"..e.Index end
+                    return e.Plan.Command..":"..D.valueKey(e.Plan.Value)
+                end)
+                for _,group in ipairs(grouped)do
+                    for _,chunk in ipairs(chunks(group))do
+                        local p=chunk[1].Plan
+                        command("LogicProp "..p.Command,{n=4,"LogicProp",selection(chunk),p.Command,p.Value},function()
+                            for _,e in ipairs(chunk)do if not D.logicMatches(e.Part,e.Plan,Logic)then return false end end
+                            return true
+                        end)
+                    end
+                end
+                D.progress("Настройки logic blocks",wave,max)
+            end
+            for _,group in ipairs(groups(le,function(e)return D.encode({e.Record.Attributes.I or "",e.Record.Attributes.O or ""})end))do
+                for _,chunk in ipairs(chunks(group))do
+                    local attrs=chunk[1].Record.Attributes
+                    local input,output=attrs.I or "",attrs.O or ""
+                    command("Inputs",{n=4,"Inputs",selection(chunk),input,output},function()
+                        for _,e in ipairs(chunk)do if (e.Part:GetAttribute("I")or"")~=input or (e.Part:GetAttribute("O")or"")~=output then return false end end
+                        return true
+                    end)
+                end
+            end
+            D.verifyReferences(bundle,logicParts)
+        end
+        -- Final readback catches later changes as well as command acknowledgments.
+        for _,e in ipairs(entries)do
+            D.gate();assert(D.poseMatches(e.Part,e.CFrame,e.Size),"Geometry changed during transfer")
+            for _,spec in ipairs(specs)do assert(Logic.Equal(spec[3](e.Part),spec[4](e.Record)),"Geometry property changed during transfer: "..spec[1])end
+            for _,key in ipairs({"Breakable","CastShadow","Neutral"})do
+                if e.Record[key]~=nil then
+                    local actual
+                    if key=="Breakable"then actual=D.isBreakable(e.Part)else actual=e.Part[key]end
+                    assert(actual==e.Record[key],"Geometry flag changed during transfer: "..key)
+                end
+            end
+        end
+        if bundle then
+            for i,b in ipairs(bundle.Blocks)do
+                D.gate();local part=logicParts[i]
+                assert(D.poseMatches(part,transform*D.cf(b.WorldCFrame),b.Size),"Logic block changed during transfer")
+                for _,p in ipairs(plans[i])do assert(D.logicMatches(part,p,Logic),"Logic property changed during transfer: "..p.Command)end
+            end
+        end
+        return {Parts=#geometry,LogicBlocks=#logicParts,CapturedOnly=bundle and Logic.Validate(bundle)or{},Success=true}
+    end
+    return T
+end

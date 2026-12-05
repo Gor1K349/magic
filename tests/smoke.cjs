@@ -1,0 +1,212 @@
+const fs=require('node:fs'),path=require('node:path');
+const root=path.resolve(__dirname,'..');
+const fengari=process.env.FENGARI_DIR || path.dirname(require.resolve('fengari/package.json'));
+const lua=require(fengari+'/src/lua.js'),laux=require(fengari+'/src/lauxlib.js');
+const{to_luastring,to_jsstring}=require(fengari+'/src/fengaricore.js');
+const L=laux.luaL_newstate();
+for(const[n,f,e]of[['_G','lbaselib','luaopen_base'],['string','lstrlib','luaopen_string'],['table','ltablib','luaopen_table'],['math','lmathlib','luaopen_math']]){
+    laux.luaL_requiref(L,to_luastring(n),require(fengari+'/src/'+f+'.js')[e],1);lua.lua_pop(L,1);
+}
+function push(v){
+    if(v===null||v===undefined)return lua.lua_pushnil(L);
+    if(typeof v==='boolean')return lua.lua_pushboolean(L,v);
+    if(typeof v==='number')return lua.lua_pushnumber(L,v);
+    if(typeof v==='string')return lua.lua_pushstring(L,to_luastring(v));
+    lua.lua_newtable(L);
+    for(let[k,x]of Object.entries(v)){if(Array.isArray(v))lua.lua_pushinteger(L,+k+1);else lua.lua_pushstring(L,to_luastring(k));push(x);lua.lua_settable(L,-3);}
+}
+function fromLua(index){
+    index=lua.lua_absindex(L,index);
+    switch(lua.lua_type(L,index)){
+        case lua.LUA_TNIL:return null;
+        case lua.LUA_TBOOLEAN:return lua.lua_toboolean(L,index);
+        case lua.LUA_TNUMBER:return lua.lua_tonumber(L,index);
+        case lua.LUA_TSTRING:return to_jsstring(lua.lua_tolstring(L,index));
+        case lua.LUA_TTABLE:{
+            const object={};let count=0,max=0,array=true;
+            lua.lua_pushnil(L);
+            while(lua.lua_next(L,index)){
+                const k=fromLua(-2);object[k]=fromLua(-1);count++;
+                if(typeof k!=='number'||k<1||k%1!==0)array=false;else max=Math.max(max,k);
+                lua.lua_pop(L,1);
+            }
+            if(array&&max===count)return Array.from({length:max},(_,i)=>object[i+1]);
+            return Object.fromEntries(Object.keys(object).sort().map(k=>[k,object[k]]));
+        }
+        default:throw Error('Unsupported Lua bridge type');
+    }
+}
+const data=JSON.parse(fs.readFileSync(process.argv[2] || path.join(__dirname,'fixture.autov2'),'utf8'));
+// Cover captured editability fields absent from the older geometry-only save.
+for(let i=0;i<data.Parts.length;i++){
+    data.Parts[i].Breakable=i<19;data.Parts[i].CastShadow=i%3!==0;
+    if(data.Parts[i].ClassName==='SpawnLocation')data.Parts[i].Neutral=false;
+}
+push(data);lua.lua_setglobal(L,to_luastring('DATA'));
+push({Parts:data.Parts.length,LogicBlocks:data.LogicBlocks.Blocks.length,Dicts:data.LogicBlocks.Blocks.filter(b=>b.Attributes.Dict!==undefined).length});lua.lua_setglobal(L,to_luastring('EXPECT'));
+for(const[name,fn]of[['DECODE',s=>JSON.parse(s)],['ENCODE',v=>JSON.stringify(v)]]){
+    lua.lua_pushjsfunction(L,()=>{try{const arg=fromLua(1);push(fn(arg));return 1}catch(e){return laux.luaL_error(L,to_luastring(e.message))}});
+    lua.lua_setglobal(L,to_luastring(name));
+}
+const src=name=>fs.readFileSync(path.join(root,'src',name+'.luau'),'utf8');
+const fixture=String.raw`
+local CF={};CF.__index=CF
+local function cf(v)return setmetatable({type="CFrame",values=v},CF)end
+function CF.__mul(a,b)
+    local aa,bb=a.values,b.values;local c={}
+    for i=0,2 do
+        c[i+1]=aa[i+1]
+        for k=0,2 do c[i+1]=c[i+1]+aa[4+i*3+k]*bb[k+1]end
+        for j=0,2 do local n=0;for k=0,2 do n=n+aa[4+i*3+k]*bb[4+k*3+j]end;c[4+i*3+j]=n end
+    end
+    return cf(c)
+end
+local transform=cf({102,-35,7,0,0,-1,0,1,0,1,0,0})
+local Logic=PROFILE({decode=DECODE,compress=function(s)return "Z:"..s end,cf=cf,vec=function(v)return {type="Vector3",values=v}end})
+local D,commands,parts,logic,nativeCalls={},0,{},{},{}
+D.cf=cf;D.vec=function(v)return{type="Vector3",values=v}end;D.color=function(v)return{type="Color3",values=v}end
+D.pack=function(v)return v end;D.gate=function()end;D.await=function(f)return f()end
+D.encode=ENCODE;D.valueKey=ENCODE;D.batchSize=function()return 48 end
+D.materialExists=function()return true end;D.isBreakable=function(p)return p.Breakable end
+D.poseMatches=function(p,pose,size)return Logic.Equal(p.CFrame,pose)and Logic.Equal(p.Size,size)end
+D.progress=function()end
+D.decalMatches=function(p,d)return p.ClassName=="SpawnLocation"and d.Texture=="rbxasset://textures/SpawnLocation.png"end
+D.createMany=function(requests)
+    local result={}
+    for _,r in ipairs(requests)do
+        local p={Name=r.Name,ClassName=r.ClassName,CFrame=r.CFrame,Attributes={},Sound={},Events={}}
+        function p:GetAttribute(k)return self.Attributes[k]end
+        result[#result+1]=p
+        if r.Kind=="geometry"then parts[#parts+1]=p else logic[#logic+1]=p end
+    end
+    return result
+end
+D.logicMatches=function(p,plan,L)
+    if plan.SoundProperty then return L.Equal(p.Sound[plan.SoundProperty],plan.Expected)end
+    if plan.Destination then return L.Equal(p.Destination,plan.Value)end
+    if plan.Attribute=="Des"then return L.Equal(p.Attributes.Des,plan.Value)end
+    if plan.Attribute=="Dict"then return L.Equal(DECODE(p.Attributes.Dict),DECODE(plan.Expected))end
+    return L.Equal(p.Attributes[plan.Attribute],plan.Expected)
+end
+D.verifyReferences=function(bundle,objects)
+    local ids={};for i,b in ipairs(bundle.Blocks)do ids[b.SourceId]=objects[i]end
+    for _,r in ipairs(bundle.References)do assert(ids[r.TargetSourceId].Attributes.MoveNameFt==r.Name)end
+end
+D.apply=function(label,args,verify)
+    commands=commands+1
+    local command,selection,key,value=args[1],args[2],args[3],args[4]
+    nativeCalls[command]=(nativeCalls[command]or 0)+1
+    if command=="Move"then for _,v in ipairs(selection)do v[1].CFrame,v[1].Size=v[2],v[3].values end
+    else for _,p in ipairs(selection)do
+        if command=="Color"then p.Color=key
+        elseif command=="Material"then p.Material={Name=key}
+        elseif command=="Transparency"then p.Transparency=tonumber(key)
+        elseif command=="Collide"then if key==true then p.CastShadow=value else p.CanCollide=value end
+        elseif command=="Breakable"then p.Breakable=key
+        elseif command=="Neutral"then p.Neutral=key
+        elseif command=="Inputs"then p.Attributes.I,p.Attributes.O=key,value
+        elseif command=="LogicProp"then
+            p.Events[#p.Events+1]=key
+            if key=="Dict"then assert(#selection==1);assert(value:sub(1,2)=="Z:");p.Attributes.Dict=value:sub(3)
+            elseif key=="Destination"then p.Attributes.Des=value;p.Destination=value
+            elseif key=="SoundId"then p.Sound.SoundId="rbxassetid://"..value
+            elseif key=="SoundVol"then p.Sound.Volume=tonumber(value)
+            elseif key=="SoundRange"then p.Sound.RollOffMaxDistance=tonumber(value)
+            elseif key=="SoundLoop"then p.Sound.Looped=value
+            else
+                local found=false
+                for attribute,cmd in pairs(Logic.Mappings[p.Name])do if cmd==key then
+                    if attribute=="IMG"or attribute=="MoveName"or attribute=="MoveNameFt"or attribute=="ToolTip"then p.Attributes[attribute]=value
+                    else p.Attributes[attribute]=type(value)=="string"and tonumber(value)or value end
+                    found=true;break
+                end end
+                assert(found,"Unknown command "..key)
+            end
+        else error("Unexpected command "..command)end
+    end end
+    assert(verify(),"Mock acknowledgment failed: "..label)
+end
+local T=TRANSFER(D,Logic)
+local result=T.Build(DATA,transform,true)
+assert(result.Success and result.Parts==EXPECT.Parts and result.LogicBlocks==EXPECT.LogicBlocks)
+local dictionaryCount=0
+for i,b in ipairs(DATA.LogicBlocks.Blocks)do
+    local p=logic[i]
+    assert(p.Attributes.I==(b.Attributes.I or"")and p.Attributes.O==(b.Attributes.O or""))
+    if b.Attributes.Dict then assert(p.Attributes.Dict==b.Attributes.Dict);assert(p.Events[#p.Events]=="Dict");dictionaryCount=dictionaryCount+1 end
+end
+assert(dictionaryCount==EXPECT.Dicts)
+for i,p in ipairs(parts)do
+    assert(p.Breakable==DATA.Parts[i].Breakable)
+    assert(p.CastShadow==DATA.Parts[i].CastShadow)
+    if p.ClassName=="SpawnLocation"then assert(p.Neutral==false)end
+end
+local batchCommands=commands
+-- The same real map in Normal must have identical results, with more calls.
+D.batchSize=function()return 1 end
+commands=0;parts={};logic={}
+local normal=T.Build(DATA,transform,true)
+assert(normal.Success and commands>batchCommands)
+local normalCommands=commands
+-- Unknown settings, classes, unsupported decals and drift fail before creates.
+local beforeParts=#parts
+DATA.Parts[1].Reflectance=0.1
+assert(not pcall(T.Build,DATA,transform,true));assert(#parts==beforeParts)
+DATA.Parts[1].Reflectance=0
+DATA.Parts[1].ClassName="MeshPart"
+assert(not pcall(T.Build,DATA,transform,true));assert(#parts==beforeParts)
+DATA.Parts[1].ClassName="Part"
+DATA.LogicBlocks.Source.PlaceVersion=3696
+assert(not pcall(T.Build,DATA,transform,true));assert(#parts==beforeParts)
+DATA.LogicBlocks.Source.PlaceVersion=3695
+local priorTexture=DATA.Decals[1].Texture;DATA.Decals[1].Texture="custom"
+assert(not pcall(T.Build,DATA,transform,true));assert(#parts==beforeParts)
+DATA.Decals[1].Texture=priorTexture
+-- Queue tests: bounded window, identical-position serialization, late/missing ack.
+local clock,listener,pending,owned,sends,windowMax=0,nil,{},{},0,0
+local disconnected,unacked=0,nil
+local missing,cancelled=false,false
+local QD={
+    gate=function()assert(not cancelled,"cancelled")end,clock=function()return clock end,
+    timeout=function()return 2 end,window=function()return 4 end,
+    subscribe=function(fn)listener=fn;return function()listener=nil;disconnected=disconnected+1 end end,
+    matches=function(p,r)return p.Kind==r.Kind and p.Position==r.Position end,
+    overlaps=function(a,b)return a.Kind==b.Kind and a.Position==b.Position end,
+    owned=function(p)owned[#owned+1]=p end,
+    unacknowledged=function(p)unacked=p end,progress=function()end,
+    create=function(r)sends=sends+1;pending[#pending+1]={Due=clock+0.2,Request=r};windowMax=math.max(windowMax,#pending)end,
+    sleep=function()
+        clock=clock+0.05
+        if missing then return end
+        for i=#pending,1,-1 do if pending[i].Due<=clock then
+            local r=pending[i].Request;table.remove(pending,i)
+            listener({Kind=r.Kind,Position=r.Position})
+        end end
+    end,
+}
+local queue=QUEUE(QD)
+local requests={}
+for i=1,20 do requests[i]={Name="Part",Kind="geometry",Position=math.floor((i-1)/2)}end
+local objects=queue(requests)
+assert(#objects==20 and #owned==20 and sends==20 and windowMax<=4 and disconnected==1)
+assert(objects[1]~=objects[2],"Coincident requests reused one instance")
+pending={};owned={};sends=0
+local unique={};for i=1,20 do unique[i]={Name="Part",Kind="geometry",Position=i*10+1000}end
+queue(unique)
+assert(#owned==20 and sends==20 and windowMax==4 and disconnected==2)
+missing=true;pending={};owned={};sends=0
+assert(not pcall(queue,{{Name="Part",Kind="geometry",Position=100}}))
+assert(sends==1 and #unacked==1 and disconnected==3)
+cancelled=true;missing=false;pending={};sends=0
+assert(not pcall(queue,requests));assert(sends==0 and disconnected==4)
+cancelled=false;pending={};owned={};sends=0
+QD.owned=function(p)owned[#owned+1]=p;if #owned==3 then cancelled=true end end
+assert(not pcall(queue,unique));assert(#owned==4 and sends==4 and disconnected==5)
+return ENCODE({Success=true,Geometry=EXPECT.Parts,LogicBlocks=EXPECT.LogicBlocks,DictionaryByteExact=EXPECT.Dicts,BatchPropertyCommands=batchCommands,NormalPropertyCommands=normalCommands,QueueWindowMax=windowMax,CoincidentCreations="serialized",CreateRetryCount=0,RejectionPreflight=true,QueueCancellationCleanup=true,Environment="Fengari Lua 5.3 with modeled server; not Roblox"})
+`;
+const code=`local PROFILE=(function()\n${src('LogicProfile')}\nend)()\nlocal QUEUE=(function()\n${src('CreateQueue')}\nend)()\nlocal TRANSFER=(function()\n${src('Transfer')}\nend)()\n${fixture}`;
+
+let status=laux.luaL_loadstring(L,to_luastring(code));if(status===lua.LUA_OK)status=lua.lua_pcall(L,0,1,0);
+if(status!==lua.LUA_OK)throw Error(to_jsstring(lua.lua_tolstring(L,-1)));
+const result=to_jsstring(lua.lua_tolstring(L,-1));console.log(result);
+
