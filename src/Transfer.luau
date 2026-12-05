@@ -130,6 +130,7 @@ return function(D,Logic)
             assert(D.await(function()return D.decalMatches(geometry[d.PartIndex],d)end),"Spawn decal differs from the save")
         end
         local logicParts={}
+        local settingsTotal,settingsApplied=0,0
         if bundle then
             local logicRequests={}
             for i,b in ipairs(bundle.Blocks)do logicRequests[i]={Kind="logic",Name=b.Name,ClassName=b.ClassName,CFrame=transform*D.cf(b.WorldCFrame),Size=b.Size}end
@@ -157,26 +158,32 @@ return function(D,Logic)
                 end
             end
             local max=0
-            for _,plan in ipairs(plans)do max=math.max(max,#plan)end
+            for _,plan in ipairs(plans)do max=math.max(max,#plan);settingsTotal=settingsTotal+#plan end
+            D.progress("Заполнение ID и настроек logic blocks",0,settingsTotal)
             for wave=1,max do
                 local items={}
-                for i,plan in ipairs(plans)do if plan[wave]then items[#items+1]={Part=logicParts[i],Plan=plan[wave],Index=i}end end
+                for i,plan in ipairs(plans)do if plan[wave]then items[#items+1]={Part=logicParts[i],Plan=plan[wave],Index=i,Name=bundle.Blocks[i].Name}end end
                 local grouped=groups(items,function(e)
                     -- Dict is single-selection in the measured native editor.
                     if e.Plan.Command=="Dict"then return "Dict:"..e.Index end
-                    return e.Plan.Command..":"..D.valueKey(e.Plan.Value)
+                    -- Native Handle hides the property editor for mixed types.
+                    return e.Name..":"..e.Plan.Command..":"..D.valueKey(e.Plan.Value)
                 end)
                 for _,group in ipairs(grouped)do
                     for _,chunk in ipairs(chunks(group))do
                         local p=chunk[1].Plan
+                        D.progress("Заполнение ID и настроек: "..p.Command,settingsApplied,settingsTotal)
                         command("LogicProp "..p.Command,{n=4,"LogicProp",selection(chunk),p.Command,p.Value},function()
                             for _,e in ipairs(chunk)do if not D.logicMatches(e.Part,e.Plan,Logic)then return false end end
                             return true
                         end)
+                        settingsApplied=settingsApplied+#chunk
+                        D.progress("Заполнение ID и настроек: "..p.Command,settingsApplied,settingsTotal)
                     end
                 end
-                D.progress("Настройки logic blocks",wave,max)
             end
+            local channelsApplied=0
+            D.progress("Подключение каналов",0,#le)
             for _,group in ipairs(groups(le,function(e)return D.encode({e.Record.Attributes.I or "",e.Record.Attributes.O or ""})end))do
                 for _,chunk in ipairs(chunks(group))do
                     local attrs=chunk[1].Record.Attributes
@@ -185,30 +192,42 @@ return function(D,Logic)
                         for _,e in ipairs(chunk)do if (e.Part:GetAttribute("I")or"")~=input or (e.Part:GetAttribute("O")or"")~=output then return false end end
                         return true
                     end)
+                    channelsApplied=channelsApplied+#chunk
+                    D.progress("Подключение каналов",channelsApplied,#le)
                 end
             end
             D.verifyReferences(bundle,logicParts)
         end
         -- Final readback catches later changes as well as command acknowledgments.
-        for _,e in ipairs(entries)do
-            D.gate();assert(D.poseMatches(e.Part,e.CFrame,e.Size),"Geometry changed during transfer")
-            for _,spec in ipairs(specs)do assert(Logic.Equal(spec[3](e.Part),spec[4](e.Record)),"Geometry property changed during transfer: "..spec[1])end
+        -- A later edit is a conflict to review, not a reason to delete the map.
+        local changes={}
+        local function changed(kind,index,name,property)
+            changes[#changes+1]={Kind=kind,Index=index,Name=name,Property=property}
+        end
+        D.progress("Финальная проверка свойств",0,#entries+#logicParts)
+        for i,e in ipairs(entries)do
+            D.gate()
+            if not D.poseMatches(e.Part,e.CFrame,e.Size)then changed("geometry",i,e.Record.ClassName,"CFrame/Size")end
+            for _,spec in ipairs(specs)do if not Logic.Equal(spec[3](e.Part),spec[4](e.Record))then changed("geometry",i,e.Record.ClassName,spec[1])end end
             for _,key in ipairs({"Breakable","CastShadow","Neutral"})do
                 if e.Record[key]~=nil then
                     local actual
                     if key=="Breakable"then actual=D.isBreakable(e.Part)else actual=e.Part[key]end
-                    assert(actual==e.Record[key],"Geometry flag changed during transfer: "..key)
+                    if actual~=e.Record[key]then changed("geometry",i,e.Record.ClassName,key)end
                 end
             end
         end
         if bundle then
             for i,b in ipairs(bundle.Blocks)do
                 D.gate();local part=logicParts[i]
-                assert(D.poseMatches(part,transform*D.cf(b.WorldCFrame),b.Size),"Logic block changed during transfer")
-                for _,p in ipairs(plans[i])do assert(D.logicMatches(part,p,Logic),"Logic property changed during transfer: "..p.Command)end
+                if not D.poseMatches(part,transform*D.cf(b.WorldCFrame),b.Size)then changed("logic",i,b.Name,"CFrame/Size")end
+                for _,p in ipairs(plans[i])do if not D.logicMatches(part,p,Logic)then changed("logic",i,b.Name,p.Command)end end
+                if (part:GetAttribute("I")or"")~=(b.Attributes.I or"")or(part:GetAttribute("O")or"")~=(b.Attributes.O or"")then changed("logic",i,b.Name,"Inputs")end
             end
         end
-        return {Parts=#geometry,LogicBlocks=#logicParts,CapturedOnly=bundle and Logic.Validate(bundle)or{},Success=true}
+        D.progress("Финальная проверка свойств",#entries+#logicParts,#entries+#logicParts)
+        return {Parts=#geometry,LogicBlocks=#logicParts,SettingsVerified=settingsApplied,SettingsExpected=settingsTotal,CapturedOnly=bundle and Logic.Validate(bundle)or{},Success=#changes==0,CompletedWithChanges=#changes>0,Changes=changes}
     end
     return T
 end
+

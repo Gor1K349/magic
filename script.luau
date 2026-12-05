@@ -1,4 +1,4 @@
--- zero JJS Builder 0.1.0 | generated from src/ | JJS place 9391468976/3695
+-- zero JJS Builder 0.1.1 | generated from src/ | JJS place 9391468976/3695
 local makeLogicProfile=(function()
 -- zero physical-logic engine 0.1.0; contracts from JJS place 9391468976/3695.
 -- Dependency injection keeps the importer testable without executing the game.
@@ -125,6 +125,7 @@ return function(D)
     return E
 end
 
+
 end)()
 local makeCreateQueue=(function()
 -- Bounded creation window; correlation uses new instances and measured positions.
@@ -180,6 +181,7 @@ return function(D)
         return result
     end
 end
+
 
 end)()
 local makeTransfer=(function()
@@ -315,6 +317,7 @@ return function(D,Logic)
             assert(D.await(function()return D.decalMatches(geometry[d.PartIndex],d)end),"Spawn decal differs from the save")
         end
         local logicParts={}
+        local settingsTotal,settingsApplied=0,0
         if bundle then
             local logicRequests={}
             for i,b in ipairs(bundle.Blocks)do logicRequests[i]={Kind="logic",Name=b.Name,ClassName=b.ClassName,CFrame=transform*D.cf(b.WorldCFrame),Size=b.Size}end
@@ -342,26 +345,32 @@ return function(D,Logic)
                 end
             end
             local max=0
-            for _,plan in ipairs(plans)do max=math.max(max,#plan)end
+            for _,plan in ipairs(plans)do max=math.max(max,#plan);settingsTotal=settingsTotal+#plan end
+            D.progress("Заполнение ID и настроек logic blocks",0,settingsTotal)
             for wave=1,max do
                 local items={}
-                for i,plan in ipairs(plans)do if plan[wave]then items[#items+1]={Part=logicParts[i],Plan=plan[wave],Index=i}end end
+                for i,plan in ipairs(plans)do if plan[wave]then items[#items+1]={Part=logicParts[i],Plan=plan[wave],Index=i,Name=bundle.Blocks[i].Name}end end
                 local grouped=groups(items,function(e)
                     -- Dict is single-selection in the measured native editor.
                     if e.Plan.Command=="Dict"then return "Dict:"..e.Index end
-                    return e.Plan.Command..":"..D.valueKey(e.Plan.Value)
+                    -- Native Handle hides the property editor for mixed types.
+                    return e.Name..":"..e.Plan.Command..":"..D.valueKey(e.Plan.Value)
                 end)
                 for _,group in ipairs(grouped)do
                     for _,chunk in ipairs(chunks(group))do
                         local p=chunk[1].Plan
+                        D.progress("Заполнение ID и настроек: "..p.Command,settingsApplied,settingsTotal)
                         command("LogicProp "..p.Command,{n=4,"LogicProp",selection(chunk),p.Command,p.Value},function()
                             for _,e in ipairs(chunk)do if not D.logicMatches(e.Part,e.Plan,Logic)then return false end end
                             return true
                         end)
+                        settingsApplied=settingsApplied+#chunk
+                        D.progress("Заполнение ID и настроек: "..p.Command,settingsApplied,settingsTotal)
                     end
                 end
-                D.progress("Настройки logic blocks",wave,max)
             end
+            local channelsApplied=0
+            D.progress("Подключение каналов",0,#le)
             for _,group in ipairs(groups(le,function(e)return D.encode({e.Record.Attributes.I or "",e.Record.Attributes.O or ""})end))do
                 for _,chunk in ipairs(chunks(group))do
                     local attrs=chunk[1].Record.Attributes
@@ -370,36 +379,48 @@ return function(D,Logic)
                         for _,e in ipairs(chunk)do if (e.Part:GetAttribute("I")or"")~=input or (e.Part:GetAttribute("O")or"")~=output then return false end end
                         return true
                     end)
+                    channelsApplied=channelsApplied+#chunk
+                    D.progress("Подключение каналов",channelsApplied,#le)
                 end
             end
             D.verifyReferences(bundle,logicParts)
         end
         -- Final readback catches later changes as well as command acknowledgments.
-        for _,e in ipairs(entries)do
-            D.gate();assert(D.poseMatches(e.Part,e.CFrame,e.Size),"Geometry changed during transfer")
-            for _,spec in ipairs(specs)do assert(Logic.Equal(spec[3](e.Part),spec[4](e.Record)),"Geometry property changed during transfer: "..spec[1])end
+        -- A later edit is a conflict to review, not a reason to delete the map.
+        local changes={}
+        local function changed(kind,index,name,property)
+            changes[#changes+1]={Kind=kind,Index=index,Name=name,Property=property}
+        end
+        D.progress("Финальная проверка свойств",0,#entries+#logicParts)
+        for i,e in ipairs(entries)do
+            D.gate()
+            if not D.poseMatches(e.Part,e.CFrame,e.Size)then changed("geometry",i,e.Record.ClassName,"CFrame/Size")end
+            for _,spec in ipairs(specs)do if not Logic.Equal(spec[3](e.Part),spec[4](e.Record))then changed("geometry",i,e.Record.ClassName,spec[1])end end
             for _,key in ipairs({"Breakable","CastShadow","Neutral"})do
                 if e.Record[key]~=nil then
                     local actual
                     if key=="Breakable"then actual=D.isBreakable(e.Part)else actual=e.Part[key]end
-                    assert(actual==e.Record[key],"Geometry flag changed during transfer: "..key)
+                    if actual~=e.Record[key]then changed("geometry",i,e.Record.ClassName,key)end
                 end
             end
         end
         if bundle then
             for i,b in ipairs(bundle.Blocks)do
                 D.gate();local part=logicParts[i]
-                assert(D.poseMatches(part,transform*D.cf(b.WorldCFrame),b.Size),"Logic block changed during transfer")
-                for _,p in ipairs(plans[i])do assert(D.logicMatches(part,p,Logic),"Logic property changed during transfer: "..p.Command)end
+                if not D.poseMatches(part,transform*D.cf(b.WorldCFrame),b.Size)then changed("logic",i,b.Name,"CFrame/Size")end
+                for _,p in ipairs(plans[i])do if not D.logicMatches(part,p,Logic)then changed("logic",i,b.Name,p.Command)end end
+                if (part:GetAttribute("I")or"")~=(b.Attributes.I or"")or(part:GetAttribute("O")or"")~=(b.Attributes.O or"")then changed("logic",i,b.Name,"Inputs")end
             end
         end
-        return {Parts=#geometry,LogicBlocks=#logicParts,CapturedOnly=bundle and Logic.Validate(bundle)or{},Success=true}
+        D.progress("Финальная проверка свойств",#entries+#logicParts,#entries+#logicParts)
+        return {Parts=#geometry,LogicBlocks=#logicParts,SettingsVerified=settingsApplied,SettingsExpected=settingsTotal,CapturedOnly=bundle and Logic.Validate(bundle)or{},Success=#changes==0,CompletedWithChanges=#changes>0,Changes=changes}
     end
     return T
 end
 
+
 end)()
--- zero JJS Builder 0.1.0; standalone, no upstream AutoBuilder code or UI library.
+-- zero JJS Builder 0.1.1; standalone, no upstream AutoBuilder code or UI library.
 local PROFILE={PlaceId=9391468976,PlaceVersion=3695,Timeout=8,RetryCount=2,MaxParts=20000}
 local MODES={Normal={Delay=0.08,Window=1,Batch=1},Rapid={Delay=0.04,Window=2,Batch=16},Batch={Delay=0.03,Window=4,Batch=48}}
 assert(game.PlaceId==PROFILE.PlaceId,"zero: открой Jujutsu Shenanigans")
@@ -425,7 +446,7 @@ local coreRoot=assert(map:FindFirstChild("Core"),"Map.Core missing"):FindFirstCh
 local destructRoot=assert(map:FindFirstChild("Destructible"),"Map.Destructible missing"):FindFirstChild("Buildable")
 local logicRoot=assert(workspace:FindFirstChild("Logic"),"Workspace.Logic missing")
 assert(coreRoot and destructRoot,"Buildable folders missing")
-local config={Mode="Batch",Delay=0.03,CopyLogicBlocks=true,SaveWorldPosition=true,OriginalPosition=true,PreviewEnabled=true,Offset={0,0,-25},Rotation=0,RollbackOnError=true,GroundSnap=false}
+local config={Mode="Batch",Delay=0.03,CopyLogicBlocks=true,SaveWorldPosition=true,OriginalPosition=true,PreviewEnabled=true,Offset={0,0,-25},Rotation=0,RollbackOnError=false,GroundSnap=false,RollbackPolicyVersion=2}
 local configPath="zero_jjs_builder_config.json"
 if type(isfile)=="function"and isfile(configPath)then
     local ok,saved=pcall(function()return Http:JSONDecode(readfile(configPath))end)
@@ -437,7 +458,9 @@ if type(isfile)=="function"and isfile(configPath)then
             local valid=true;for _,n in ipairs(saved.Offset)do if type(n)~="number"or n~=n or math.abs(n)>100000 then valid=false end end
             if valid then config.Offset=saved.Offset end
         end
-        for k,v in pairs(config)do if type(v)=="boolean"and type(saved[k])=="boolean"then config[k]=saved[k]end end
+        for k,v in pairs(config)do
+            if type(v)=="boolean"and type(saved[k])=="boolean"and(k~="RollbackOnError"or saved.RollbackPolicyVersion==2)then config[k]=saved[k]end
+        end
     end
 end
 local state={busy=false,paused=false,cancel=false,created={},data=nil,preview=nil,connections={},lastReport=nil}
@@ -457,7 +480,7 @@ local function widget(parent,class,text,x,y,w,h)
     v.Text,v.TextWrapped,v.Parent=text,true,parent
     return v
 end
-local title=widget(panel,"TextButton","zero | JJS Builder 0.1.0",14,10,448,34)
+local title=widget(panel,"TextButton","zero | JJS Builder 0.1.1",14,10,448,34)
 title.BackgroundTransparency=1
 local closeButton=widget(panel,"TextButton","×",478,10,36,34)
 local status=widget(panel,"TextLabel","Готово. Загрузи файл или сохрани текущую карту.",14,478,502,62)
@@ -477,9 +500,22 @@ local function log(text)
     print("[zero builder] "..text)
 end
 local lastProgress=0
+local lastCheckpoint=0
+local function checkpoint(force)
+    if not state.job then return end
+    if not force and os.clock()-lastCheckpoint<2 then return end
+    lastCheckpoint=os.clock()
+    state.job.Created=#state.created
+    state.job.Running=state.busy
+    local ok,err=pcall(function()writefile("zero_jjs_live_report.json",Http:JSONEncode(state.job))end)
+    if not ok then warn("zero: live report write failed: "..tostring(err))end
+end
 local function progress(phase,i,n)
+    local changed=state.phase~=phase
     state.phase=phase
-    if os.clock()-lastProgress>0.15 or i==n then lastProgress=os.clock();log(phase..": "..i.." / "..n)end
+    if state.job then state.job.Progress={Phase=phase,Done=i,Total=n}end
+    if changed or os.clock()-lastProgress>0.15 or i==n then lastProgress=os.clock();log(phase..": "..i.." / "..n)end
+    checkpoint(false)
 end
 local function cf(v)return CFrame.new(table.unpack(v))end
 local function vec(v)return Vector3.new(table.unpack(v))end
@@ -514,7 +550,7 @@ local function awaitRead(predicate)
         gate()
         local ok,value=pcall(predicate)
         if ok and value then return true end
-        task.wait(0.035)
+        task.wait()
     until activeClock()>=deadline
     return false
 end
@@ -529,10 +565,26 @@ local function send(args)
     if state.job then state.job.Commands=state.job.Commands+1 end
 end
 local function apply(label,args,predicate)
+    local selected=args[2]
+    state.job.LastCommand={Label=label,Command=args[1],Property=args[1]=="LogicProp"and args[3]or nil,SelectionCount=type(selected)=="table"and #selected or 0}
     for attempt=0,PROFILE.RetryCount do
         send(args)
-        if awaitRead(predicate)then return end
+        if awaitRead(predicate)then state.job.LastMismatch=nil;return end
         gate()
+        -- These are absolute setters. Retry acknowledged/partially-applied batches
+        -- one item at a time; never use this path for Create or toggle actions.
+        local setters={Move=true,Color=true,Material=true,Transparency=true,Collide=true,Breakable=true,Neutral=true,Inputs=true,LogicProp=true}
+        if attempt==0 and setters[args[1]]and type(selected)=="table"and #selected>1 then
+            state.job.FallbackBatches=(state.job.FallbackBatches or 0)+1
+            log(label..": проверяю установку свойств по одному блоку")
+            for _,entry in ipairs(selected)do
+                local single={n=args.n}
+                for i=1,args.n do single[i]=args[i]end
+                single[2]={entry};send(single)
+            end
+            if awaitRead(predicate)then state.job.LastMismatch=nil;return end
+        end
+        checkpoint(true)
         if attempt==PROFILE.RetryCount then break end
         state.job.AdaptiveDelay=math.min(0.5,math.max(0.05,state.job.AdaptiveDelay*2))
         state.job.Retries=state.job.Retries+1
@@ -543,15 +595,33 @@ end
 local function poseMatches(p,pose,size)return p.Parent and cframeMatches(p.CFrame,pose)and(p.Size-vec(size)).Magnitude<0.025 end
 local function sound(p)local a=p:FindFirstChild("Core");return a and a:FindFirstChild("Sound")end
 local function logicMatches(part,p,L)
-    if p.SoundProperty then local s=sound(part);return s and L.Equal(s[p.SoundProperty],p.Expected)end
-    if p.Destination then local d=part:FindFirstChild("Dest");return d and cframeMatches(d.CFrame,p.Value)end
-    if p.Attribute=="Des"then return cframeMatches(part:GetAttribute("Des"),p.Value)end
+    local function result(ok,actual,expected)
+        if not ok and state.job then
+            local function brief(value)
+                if value==nil then return {Type="nil"}end
+                if type(value)=="table"then return value end
+                if type(value)=="string"and #value>200 then return {Type="string",Bytes=#value,Prefix=string.sub(value,1,96)}end
+                return pack(value)
+            end
+            state.job.LastMismatch={Block=part.Name,Command=p.Command,Attribute=p.Attribute,Actual=brief(actual),Expected=brief(expected)}
+        end
+        return ok
+    end
+    if p.SoundProperty then local s=sound(part);local actual=s and s[p.SoundProperty];return result(s and L.Equal(actual,p.Expected)or false,actual,p.Expected)end
+    if p.Destination then local d=part:FindFirstChild("Dest");return result(d and cframeMatches(d.CFrame,p.Value)or false,d and d.CFrame,p.Value)end
+    if p.Attribute=="Des"then local actual=part:GetAttribute("Des");return result(cframeMatches(actual,p.Value),actual,p.Value)end
     local actual=pack(part:GetAttribute(p.Attribute))
     if p.Attribute=="Dict"then
+        if actual==p.Expected then return true end
+        if type(actual)~="string"then return result(false,actual,p.Expected)end
+        if p.ComparedDict==actual then return result(p.ComparedEqual,actual,p.Expected)end
+        if not p.DecodedExpected then p.DecodedExpected=Http:JSONDecode(p.Expected)end
         local ok,a=pcall(function()return Http:JSONDecode(actual)end)
-        return ok and L.Equal(a,Http:JSONDecode(p.Expected))
+        p.ComparedDict,p.ComparedEqual=actual,ok and L.Equal(a,p.DecodedExpected)
+        return result(p.ComparedEqual,actual,p.Expected)
     end
-    return L.Equal(actual,p.Expected)
+    -- Preserve the native value for diagnostics; pack() above may create a table.
+    return result(L.Equal(actual,p.Expected),part:GetAttribute(p.Attribute),p.Expected)
 end
 local createMany=makeCreateQueue({
     gate=gate,clock=activeClock,timeout=function()return PROFILE.Timeout end,sleep=function()task.wait()end,
@@ -724,24 +794,34 @@ local function run(label,fn,isBuild)
     task.spawn(function()
         local ok,result=pcall(fn)
         if ok then
-            state.job.Success=true;state.job.Result=result;log(label..": завершено")
+            state.job.Success=not(type(result)=="table"and result.Success==false);state.job.Result=result
+            if type(result)=="table"and result.CompletedWithChanges then
+                state.job.Preserved=true;state.job.RequiresReview=true
+                log("Постройка создана. Расхождений при финальной проверке: "..#result.Changes..". Объекты сохранены.")
+            elseif type(result)=="table"and result.SettingsExpected then
+                log(label..": завершено. Настроек проверено: "..result.SettingsVerified.." / "..result.SettingsExpected)
+            else log(label..": завершено")end
         else
             state.job.Error=tostring(result)
             if isBuild and config.RollbackOnError and #state.created>state.job.OwnedAtStart then
                 log("Ошибка: удаление подтверждённых новых блоков...")
                 state.job.RolledBack,state.job.RollbackError=rollback(state.job.OwnedAtStart+1)
                 if state.job.RollbackError then state.job.RollbackError=tostring(state.job.RollbackError)end
+            elseif isBuild and #state.created>state.job.OwnedAtStart then
+                state.job.Preserved=true
             end
-            log(label..": "..tostring(result))
+            log(label..": "..tostring(result)..(state.job.Preserved and ". Созданные объекты оставлены в игре."or""))
         end
         state.job.Duration=os.clock()-started-state.job.PausedSeconds
         state.job.Created=#state.created
+        state.job.Running=false
         state.lastReport=state.job
         local file="zero_jjs_report_"..os.time()..".json"
         local saved,err=pcall(function()writefile(file,Http:JSONEncode(state.job))end)
         if not saved then warn("zero: report write failed: "..tostring(err))end
         details.Text="Команд: "..state.job.Commands.." | повторов: "..state.job.Retries.." | "..string.format("%.1f",state.job.Duration).." с | "..file
         state.busy,state.paused=false,false
+        checkpoint(true)
     end)
 end
 local build=bodies.Build
@@ -770,7 +850,7 @@ local offsetLabel=widget(options,"TextLabel","Offset X, Y, Z",0,48,246,36);offse
 local rotationBox=widget(options,"TextBox","0",256,96,246,36);rotationBox.ClearTextOnFocus=false
 local rotationLabel=widget(options,"TextLabel","Rotation Y, градусы",0,96,246,36);rotationLabel.BackgroundTransparency=1
 local previewToggle=widget(options,"TextButton","[✓] Preview Enabled",0,142,502,32)
-local rollbackToggle=widget(options,"TextButton","[✓] Rollback On Error",0,182,502,32)
+local rollbackToggle=widget(options,"TextButton","[ ] Rollback On Error",0,182,502,32)
 local groundToggle=widget(options,"TextButton","[ ] Ground Snap",0,222,502,32)
 local settingsButton=widget(options,"TextButton","Save Settings",0,262,502,32)
 local optionHint=widget(options,"TextLabel","Normal: 1 / 1 · Rapid: 2 / 16 · Batch: 4 / 48\nОчередь создания / размер групп. NPC.Trig только сохраняется.",0,302,502,64);optionHint.BackgroundTransparency=1;optionHint.TextSize=13
@@ -785,12 +865,24 @@ flag(groundToggle,"GroundSnap","Ground Snap")
 modeButton.Text="Build Mode: "..config.Mode;delayBox.Text=tostring(config.Delay)
 rotationBox.Text=tostring(config.Rotation);offsetBox.Text=table.concat(config.Offset,", ")
 connect(settingsButton.MouseButton1Click,idle(function()writefile(configPath,Http:JSONEncode(config));log("Настройки сохранены")end))
-connect(modeButton.MouseButton1Click,idle(function()
+local function speedDelay(value)
+    local previous=config.Delay
+    config.Delay=value
+    -- Preserve automatic slowdown if it was triggered by a missing ack.
+    if state.job and state.job.AdaptiveDelay<=previous then state.job.AdaptiveDelay=value end
+    delayBox.Text=tostring(value)
+end
+connect(modeButton.MouseButton1Click,function()
     local nextMode={Normal="Rapid",Rapid="Batch",Batch="Normal"}
-    config.Mode=nextMode[config.Mode];config.Delay=MODES[config.Mode].Delay
-    modeButton.Text="Build Mode: "..config.Mode;delayBox.Text=tostring(config.Delay)
-end))
-connect(delayBox.FocusLost,idle(function()local n=tonumber(delayBox.Text);assert(n and n>=0.01 and n<=2,"Build Delay: 0.01–2 секунды");config.Delay=n end))
+    config.Mode=nextMode[config.Mode];speedDelay(MODES[config.Mode].Delay)
+    modeButton.Text="Build Mode: "..config.Mode
+    if state.busy then log("Режим "..config.Mode.." применён к оставшейся очереди")end
+end)
+connect(delayBox.FocusLost,function()
+    local n=tonumber(delayBox.Text)
+    if not(n and n>=0.01 and n<=2)then delayBox.Text=tostring(config.Delay);log("Build Delay: 0.01–2 секунды");return end
+    speedDelay(n)
+end)
 connect(rotationBox.FocusLost,idle(function()local n=tonumber(rotationBox.Text);assert(n and n==n and math.abs(n)<=36000,"Некорректный угол");config.Rotation=n;previewClear()end))
 connect(offsetBox.FocusLost,idle(function()
     local values={};for value in string.gmatch(offsetBox.Text,"[^,]+")do local n=tonumber(value);assert(n,"Offset: некорректное число");values[#values+1]=n end
@@ -828,6 +920,13 @@ connect(saveButton.MouseButton1Click,function()run("Сохранение",functi
 end)end)
 connect(buildButton.MouseButton1Click,function()run("Постройка",function()
     assert(state.data,"Сначала Load File")
+    local stats={Parts=#state.data.Parts,LogicBlocks=0,ImageIDs=0,Dicts=0}
+    for _,b in ipairs(state.data.LogicBlocks and state.data.LogicBlocks.Blocks or{})do
+        stats.LogicBlocks=stats.LogicBlocks+1
+        if b.Attributes.IMG~=nil then stats.ImageIDs=stats.ImageIDs+1 end
+        if b.Attributes.Dict~=nil then stats.Dicts=stats.Dicts+1 end
+    end
+    state.job.LoadedMap=stats;state.job.CopyLogicBlocks=config.CopyLogicBlocks
     assert(#state.created==0,"Остались блоки прошлой постройки: сначала Destroy created или перезапуск скрипта")
     local shift=state.previewShift or transform();previewClear()
     return Transfer.Build(state.data,shift,config.CopyLogicBlocks)
@@ -863,3 +962,4 @@ end
 connect(closeButton.MouseButton1Click,state.close)
 gui.Parent=assert(player:WaitForChild("PlayerGui",10),"PlayerGui missing")
 log("Готово. Stealer сохраняет карту; Build загружает .autov2. Режим Batch.")
+

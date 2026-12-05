@@ -69,7 +69,8 @@ D.pack=function(v)return v end;D.gate=function()end;D.await=function(f)return f(
 D.encode=ENCODE;D.valueKey=ENCODE;D.batchSize=function()return 48 end
 D.materialExists=function()return true end;D.isBreakable=function(p)return p.Breakable end
 D.poseMatches=function(p,pose,size)return Logic.Equal(p.CFrame,pose)and Logic.Equal(p.Size,size)end
-D.progress=function()end
+local progressEvents={}
+D.progress=function(phase,i,n)progressEvents[#progressEvents+1]={Phase=phase,Done=i,Total=n}end
 D.decalMatches=function(p,d)return p.ClassName=="SpawnLocation"and d.Texture=="rbxasset://textures/SpawnLocation.png"end
 D.createMany=function(requests)
     local result={}
@@ -96,6 +97,11 @@ D.apply=function(label,args,verify)
     commands=commands+1
     local command,selection,key,value=args[1],args[2],args[3],args[4]
     nativeCalls[command]=(nativeCalls[command]or 0)+1
+    if command=="LogicProp"then
+        for _,p in ipairs(selection)do assert(p.Name==selection[1].Name,"Mixed-type LogicProp selection")end
+        local event=progressEvents[#progressEvents]
+        assert(event and string.find(event.Phase,"Заполнение ID",1,true),"Settings progress starts too late")
+    end
     if command=="Move"then for _,v in ipairs(selection)do v[1].CFrame,v[1].Size=v[2],v[3].values end
     else for _,p in ipairs(selection)do
         if command=="Color"then p.Color=key
@@ -129,6 +135,8 @@ end
 local T=TRANSFER(D,Logic)
 local result=T.Build(DATA,transform,true)
 assert(result.Success and result.Parts==EXPECT.Parts and result.LogicBlocks==EXPECT.LogicBlocks)
+assert(result.SettingsVerified==result.SettingsExpected and result.SettingsExpected>0)
+assert(progressEvents[#progressEvents].Phase=="Финальная проверка свойств")
 local dictionaryCount=0
 for i,b in ipairs(DATA.LogicBlocks.Blocks)do
     local p=logic[i]
@@ -148,6 +156,18 @@ commands=0;parts={};logic={}
 local normal=T.Build(DATA,transform,true)
 assert(normal.Success and commands>batchCommands)
 local normalCommands=commands
+-- A user edit after successful setters is reported, never a deletion trigger.
+local priorReferences=D.verifyReferences
+D.verifyReferences=function(bundle,objects)
+    priorReferences(bundle,objects)
+    for _,p in ipairs(objects)do if p.Name=="Sound"then p.Sound.RollOffMaxDistance=777;break end end
+end
+parts={};logic={}
+local edited=T.Build(DATA,transform,true)
+assert(not edited.Success and edited.CompletedWithChanges and #edited.Changes==1)
+assert(edited.Changes[1].Name=="Sound"and edited.Changes[1].Property=="SoundRange")
+assert(#parts==EXPECT.Parts and #logic==EXPECT.LogicBlocks)
+D.verifyReferences=priorReferences
 -- Unknown settings, classes, unsupported decals and drift fail before creates.
 local beforeParts=#parts
 DATA.Parts[1].Reflectance=0.1
@@ -209,4 +229,5 @@ const code=`local PROFILE=(function()\n${src('LogicProfile')}\nend)()\nlocal QUE
 let status=laux.luaL_loadstring(L,to_luastring(code));if(status===lua.LUA_OK)status=lua.lua_pcall(L,0,1,0);
 if(status!==lua.LUA_OK)throw Error(to_jsstring(lua.lua_tolstring(L,-1)));
 const result=to_jsstring(lua.lua_tolstring(L,-1));console.log(result);
+
 
