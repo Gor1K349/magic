@@ -1,9 +1,10 @@
 const fs=require('node:fs'),path=require('node:path');
-const lua=require('fengari/src/lua.js'),laux=require('fengari/src/lauxlib.js');
-const{to_luastring,to_jsstring}=require('fengari/src/fengaricore.js');
+const fengari=process.env.FENGARI_DIR || path.dirname(require.resolve('fengari/package.json'));
+const lua=require(fengari+'/src/lua.js'),laux=require(fengari+'/src/lauxlib.js');
+const{to_luastring,to_jsstring}=require(fengari+'/src/fengaricore.js');
 const L=laux.luaL_newstate();
 for(const[n,f,e]of[['_G','lbaselib','luaopen_base'],['string','lstrlib','luaopen_string'],['table','ltablib','luaopen_table'],['math','lmathlib','luaopen_math']]){
-    laux.luaL_requiref(L,to_luastring(n),require('fengari/src/'+f+'.js')[e],1);lua.lua_pop(L,1);
+    laux.luaL_requiref(L,to_luastring(n),require(fengari+'/src/'+f+'.js')[e],1);lua.lua_pop(L,1);
 }
 const root=path.resolve(__dirname,'..');
 const runtime=fs.readFileSync(path.join(root,'src/Runtime.luau'),'utf8');
@@ -56,6 +57,7 @@ local state={created={{Parent=true}},busy=false}
 local PROFILE={PlaceId=9391468976,PlaceVersion=3695}
 local game={PlaceId=9391468976,PlaceVersion=3695}
 local config={Delay=0.03,RollbackOnError=true}
+local Journal={Deactivate=function()end}
 local task={spawn=function(fn)fn()end}
 local os={clock=function()return 1 end,time=function()return 1 end}
 local Http={JSONEncode=function()return "report"end}

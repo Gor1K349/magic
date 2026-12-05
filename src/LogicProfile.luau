@@ -40,7 +40,10 @@ return function(D)
         for i=1,n do assert(finite(v[i]),"Non-finite component") end
     end
     local function same(a,b,seen)
-        if type(a)=="number" and type(b)=="number" then return math.abs(a-b)<=1e-4*math.max(1,math.abs(a),math.abs(b)) end
+        if type(a)=="number" and type(b)=="number" then
+            if a%1==0 and b%1==0 then return a==b end
+            return math.abs(a-b)<=1e-4*math.max(1,math.abs(a),math.abs(b))
+        end
         if type(a)~=type(b) then return false end
         if type(a)~="table" then return a==b end
         seen=seen or {}; if seen[a]==b then return true end; seen[a]=b
@@ -94,13 +97,13 @@ return function(D)
         return notes
     end
     local order={"MoveName","MoveNameFt","IMG","Mesh","Acc","Shirt","Pants","CD","Time","DMG","Key","ToolTip","OutfitDelay","Boost","Flip","Flip2","Flip3","Des","Dict"}
-    function E.Plan(b,transform)
+    function E.Plan(b,transform,prepare)
         local commands={}
         for _,k in ipairs(order) do
             local v=b.Attributes[k]
             if v~=nil and map[b.Name][k] then
                 local payload=v
-                if k=="Dict" then payload=D.compress(v)
+                if k=="Dict" then payload=prepare==false and v or D.compress(v)
                 elseif k=="Des" then payload=transform*D.cf(v.values)
                 elseif k=="Boost" then payload=D.vec(v.values)
                 elseif type(v)=="number" then payload=tostring(v) end

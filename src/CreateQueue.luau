@@ -19,7 +19,7 @@ return function(D)
                     if #matches==1 then
                         local p=matches[1]
                         assert(not result[p.Index],"Duplicate creation acknowledgment")
-                        result[p.Index]=part;D.owned(part)
+                        result[p.Index]=part;D.owned(part,p.Request,p.Index)
                         for k,v in ipairs(pending)do if v==p then table.remove(pending,k);break end end
                         table.remove(arrivals,a);done=done+1
                         D.progress(done,#requests)

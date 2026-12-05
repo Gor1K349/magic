@@ -82,16 +82,20 @@ return function(D,Logic)
             end)
         end
     end
-    function T.Build(data,transform,copyLogic)
+    function T.Build(data,transform,copyLogic,options)
+        options=options or{}
         T.Validate(data)
         local bundle=copyLogic and data.LogicBlocks or nil
         -- Validate/encode every Dict before the first Create.
         local plans={}
         if bundle then for i,b in ipairs(bundle.Blocks)do D.gate();plans[i]=Logic.Plan(b,transform)end end
         local requests={}
-        for i,p in ipairs(data.Parts)do requests[i]={Kind="geometry",Name=p.ClassName=="SpawnLocation" and "Spawn" or "Part",ClassName=p.ClassName,CFrame=transform*D.cf(p.CFrame),Size=p.Size,Record=p}end
+        if not options.SettingsOnly then
+        for i,p in ipairs(data.Parts)do requests[i]={Key="g:"..i,SourceIndex=i,Kind="geometry",Name=p.ClassName=="SpawnLocation" and "Spawn" or "Part",ClassName=p.ClassName,CFrame=transform*D.cf(p.CFrame),Size=p.Size,Record=p}end
+        end
         D.progress("Создание геометрии",0,#requests)
-        local geometry=D.createMany(requests)
+        local acquire=D.acquire or D.createMany
+        local geometry=acquire(requests)
         local entries={}
         for i,r in ipairs(requests)do entries[i]={Part=geometry[i],CFrame=r.CFrame,Size=r.Size,Record=r.Record}end
         move(entries)
@@ -126,25 +130,29 @@ return function(D,Logic)
                 end,key)
             end
         end
-        for _,d in ipairs(data.Decals or {})do
+        for _,d in ipairs(not options.SettingsOnly and(data.Decals or{})or{})do
             assert(D.await(function()return D.decalMatches(geometry[d.PartIndex],d)end),"Spawn decal differs from the save")
         end
         local logicParts={}
         local settingsTotal,settingsApplied=0,0
         if bundle then
             local logicRequests={}
-            for i,b in ipairs(bundle.Blocks)do logicRequests[i]={Kind="logic",Name=b.Name,ClassName=b.ClassName,CFrame=transform*D.cf(b.WorldCFrame),Size=b.Size}end
+            for i,b in ipairs(bundle.Blocks)do logicRequests[i]={Key="l:"..i,SourceIndex=i,Kind="logic",Name=b.Name,ClassName=b.ClassName,CFrame=transform*D.cf(b.WorldCFrame),Size=b.Size,Record=b}end
             D.progress("Создание logic blocks",0,#logicRequests)
-            logicParts=D.createMany(logicRequests)
+            logicParts=acquire(logicRequests)
             local le={}
             for i,b in ipairs(bundle.Blocks)do le[i]={Part=logicParts[i],CFrame=logicRequests[i].CFrame,Size=b.Size,Record=b}end
-            for _,chunk in ipairs(chunks(le))do
+            local disconnect={}
+            if not options.SettingsOnly then for _,e in ipairs(le)do
+                if not(options.Resume and D.reused and D.reused(e.Part))then disconnect[#disconnect+1]=e end
+            end end
+            for _,chunk in ipairs(chunks(disconnect))do
                 command("Disconnect inputs",{n=4,"Inputs",selection(chunk),"",""},function()
                     for _,e in ipairs(chunk)do if (e.Part:GetAttribute("I")or"")~="" or (e.Part:GetAttribute("O")or"")~=""then return false end end
                     return true
                 end)
             end
-            move(le)
+            if not options.SettingsOnly then move(le)end
             local colorTypes={Mesh=true,Team=true,Move=true,PointLight=true,SpotLight=true,SurfaceLight=true}
             local colored={}
             for _,e in ipairs(le)do if colorTypes[e.Record.Name] and e.Record.Color then colored[#colored+1]=e end end

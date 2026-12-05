@@ -1,4 +1,4 @@
--- zero JJS Builder 0.1.1; standalone, no upstream AutoBuilder code or UI library.
+-- zero JJS Builder 0.1.2; standalone, no upstream AutoBuilder code or UI library.
 local PROFILE={PlaceId=9391468976,PlaceVersion=3695,Timeout=8,RetryCount=2,MaxParts=20000}
 local MODES={Normal={Delay=0.08,Window=1,Batch=1},Rapid={Delay=0.04,Window=2,Batch=16},Batch={Delay=0.03,Window=4,Batch=48}}
 assert(game.PlaceId==PROFILE.PlaceId,"zero: открой Jujutsu Shenanigans")
@@ -58,15 +58,15 @@ local function widget(parent,class,text,x,y,w,h)
     v.Text,v.TextWrapped,v.Parent=text,true,parent
     return v
 end
-local title=widget(panel,"TextButton","zero | JJS Builder 0.1.1",14,10,448,34)
+local title=widget(panel,"TextButton","zero | JJS Builder 0.1.2",14,10,448,34)
 title.BackgroundTransparency=1
 local closeButton=widget(panel,"TextButton","×",478,10,36,34)
 local status=widget(panel,"TextLabel","Готово. Загрузи файл или сохрани текущую карту.",14,478,502,62)
 status.BackgroundTransparency=1
 local details=widget(panel,"TextLabel","",14,542,502,45);details.BackgroundTransparency=1
 local bodies,tabs={},{ }
-for i,name in ipairs({"Build","Stealer","Options"})do
-    tabs[name]=widget(panel,"TextButton",name,14+(i-1)*169,54,164,36)
+for i,name in ipairs({"Build","Stealer","Compare","Options"})do
+    tabs[name]=widget(panel,"TextButton",name,14+(i-1)*127,54,121,36)
     local body=Instance.new("Frame");body.Size,body.Position=UDim2.fromOffset(502,370),UDim2.fromOffset(14,100)
     body.BackgroundTransparency,body.Visible,body.Parent=1,name=="Build",panel;bodies[name]=body
 end
@@ -79,10 +79,15 @@ local function log(text)
 end
 local lastProgress=0
 local lastCheckpoint=0
+local Journal
 local function checkpoint(force)
     if not state.job then return end
     if not force and os.clock()-lastCheckpoint<2 then return end
     lastCheckpoint=os.clock()
+    if Journal then
+        local saved,why=pcall(Journal.Save)
+        if not saved then state.job.CheckpointError=tostring(why)end
+    end
     state.job.Created=#state.created
     state.job.Running=state.busy
     local ok,err=pcall(function()writefile("zero_jjs_live_report.json",Http:JSONEncode(state.job))end)
@@ -145,6 +150,8 @@ end
 local function apply(label,args,predicate)
     local selected=args[2]
     state.job.LastCommand={Label=label,Command=args[1],Property=args[1]=="LogicProp"and args[3]or nil,SelectionCount=type(selected)=="table"and #selected or 0}
+    local already,correct=pcall(predicate)
+    if already and correct then state.job.SkippedCommands=(state.job.SkippedCommands or 0)+1;return end
     for attempt=0,PROFILE.RetryCount do
         send(args)
         if awaitRead(predicate)then state.job.LastMismatch=nil;return end
@@ -171,6 +178,15 @@ local function apply(label,args,predicate)
     error(label..": сервер не подтвердил изменение")
 end
 local function poseMatches(p,pose,size)return p.Parent and cframeMatches(p.CFrame,pose)and(p.Size-vec(size)).Magnitude<0.025 end
+local function live(p)return p.Parent and(p:IsDescendantOf(coreRoot)or p:IsDescendantOf(destructRoot)or p.Parent==logicRoot)end
+Journal=makeCheckpoint({
+    placeId=game.PlaceId,placeVersion=game.PlaceVersion,jobId=game.JobId,
+    token=function()return Http:GenerateGUID(false)end,now=os.time,
+    read=readfile,write=writefile,encode=function(v)return Http:JSONEncode(v)end,decode=function(v)return Http:JSONDecode(v)end,
+    components=components,live=live,
+    pose=function(p)return components(p.CFrame),pack(p.Size).values end,
+    tag=function(p,value)p:SetAttribute("ZeroJJSBuildSlot",value)end,
+})
 local function sound(p)local a=p:FindFirstChild("Core");return a and a:FindFirstChild("Sound")end
 local function logicMatches(part,p,L)
     local function result(ok,actual,expected)
@@ -216,8 +232,11 @@ local createMany=makeCreateQueue({
         return(p.Position-r.CFrame.Position).Magnitude<0.025
     end,
     overlaps=function(a,b)return a.Kind==b.Kind and a.ClassName==b.ClassName and(a.CFrame.Position-b.CFrame.Position).Magnitude<0.06 end,
-    create=function(r)send({n=3,"Create",r.Name,r.CFrame.Position})end,
-    owned=function(p)state.created[#state.created+1]=p;state.job.ConfirmedCreated=(state.job.ConfirmedCreated or 0)+1 end,
+    create=function(r)Journal.BeforeCreate(r);send({n=3,"Create",r.Name,r.CFrame.Position})end,
+    owned=function(p,r)
+        state.created[#state.created+1]=p;state.job.ConfirmedCreated=(state.job.ConfirmedCreated or 0)+1
+        Journal.Bind(p,r,true)
+    end,
     progress=function(i,n)progress(state.phase or "Создание",i,n)end,
     unacknowledged=function(pending)
         state.job.PendingCreate={}
@@ -226,6 +245,58 @@ local createMany=makeCreateQueue({
         end
     end,
 })
+local function candidates()
+    local result={}
+    for _,root in ipairs({coreRoot,destructRoot})do
+        for _,p in ipairs(root:GetDescendants())do
+            if p:IsA("BasePart")then result[#result+1]={Part=p,Kind="geometry",ClassName=p.ClassName,Name=p.Name,Tag=p:GetAttribute("ZeroJJSBuildSlot")}end
+        end
+    end
+    for _,p in ipairs(logicRoot:GetChildren())do if p:IsA("BasePart")then result[#result+1]={Part=p,Kind="logic",ClassName=p.ClassName,Name=p.Name,Tag=p:GetAttribute("ZeroJJSBuildSlot")}end end
+    return result
+end
+local Reconcile=makeReconcile({
+    cf=cf,vec=vec,color=color,pack=pack,gate=gate,apply=apply,progress=progress,live=live,
+    compress=function(s)return codec.to_zstd(s)end,
+    position=function(v)local p=v.Position;return {p.X,p.Y,p.Z}end,
+    yield=function()task.wait()end,
+    near=function(p,pose)return(p.Position-pose.Position).Magnitude<0.025 end,
+    poseMatches=poseMatches,logicMatches=logicMatches,
+    geometryRead=function(p,key)
+        if key=="Move"then return {CFrame=components(p.CFrame),Size=pack(p.Size).values}end
+        if key=="Color"then return pack(p.Color).values end
+        if key=="Material"then return p.Material.Name end
+        if key=="Breakable"then return p:IsDescendantOf(destructRoot)end
+        return p[key]
+    end,
+    logicRead=function(p,plan)
+        if plan.SoundProperty then local s=sound(p);return s and pack(s[plan.SoundProperty])end
+        if plan.Destination then local d=p:FindFirstChild("Dest");return d and pack(d.CFrame)end
+        return pack(p:GetAttribute(plan.Attribute))
+    end,
+},Logic)
+local function acquire(requests)
+    if not state.acquireMatches then return createMany(requests)end
+    local result,missing,indices={},{},{}
+    for i,r in ipairs(requests)do
+        local found=assert(state.acquireMatches[r.Key],"Missing reconciliation slot "..r.Key)
+        if found.Status=="Matched"then
+            assert(live(found.Part),"Existing block disappeared: "..r.Key)
+            result[i]=found.Part
+            state.reusedParts[found.Part]=true
+            if not state.settingsOnly then Journal.Bind(found.Part,r,false)end
+            state.job.Reused=(state.job.Reused or 0)+1
+        else
+            assert(found.Status=="Missing"and not state.settingsOnly,"Блок нельзя однозначно восстановить: "..r.Key.." ("..found.Status..")")
+            missing[#missing+1]=r;indices[#indices+1]=i
+        end
+    end
+    if #missing>0 then
+        local fresh=createMany(missing)
+        for i,p in ipairs(fresh)do result[indices[i]]=p end
+    end
+    return result
+end
 local function references(bundle,parts)
     local targets={};for i,b in ipairs(bundle.Blocks)do targets[b.SourceId]=parts[i]end
     assert(awaitRead(function()
@@ -240,7 +311,7 @@ local function references(bundle,parts)
     end),"Сервер не восстановил реестр Character")
 end
 local Transfer=makeTransfer({
-    cf=cf,vec=vec,color=color,pack=pack,gate=gate,await=awaitRead,apply=apply,progress=progress,createMany=createMany,
+    cf=cf,vec=vec,color=color,pack=pack,gate=gate,await=awaitRead,apply=apply,progress=progress,createMany=createMany,acquire=acquire,reused=function(p)return state.reusedParts and state.reusedParts[p]end,
     encode=function(v)return Http:JSONEncode(v)end,valueKey=function(v)return Http:JSONEncode(pack(v))end,
     batchSize=function()return MODES[config.Mode].Batch end,
     materialExists=function(name)return Enum.Material[name]~=nil end,
@@ -259,7 +330,7 @@ local function snapshotLogic()
     for _,p in ipairs(logicRoot:GetChildren())do
         gate();assert(p:IsA("Part"),"Unsupported logic root: "..p.ClassName)
         local b={Name=p.Name,ClassName=p.ClassName,SourceId=#bundle.Blocks+1,WorldCFrame=components(p.CFrame),Size=pack(p.Size).values,Color=pack(p.Color).values,Attributes={}}
-        for k,v in pairs(p:GetAttributes())do b.Attributes[k]=pack(v)end
+        for k,v in pairs(p:GetAttributes())do if k~="ZeroJJSBuildSlot"then b.Attributes[k]=pack(v)end end
         local dest=p:FindFirstChild("Dest");if dest and dest:IsA("BasePart")then b.Destination=components(dest.CFrame)end
         if p.Name=="Sound"then
             local s=assert(sound(p),"Core.Sound missing")
@@ -361,12 +432,18 @@ local function rollback(startIndex)
         assert(awaitRead(function()for i=startIndex,#state.created do if state.created[i].Parent then return false end end;return true end),"Delete not acknowledged")
     end)
     state.cleanup=false
-    if ok then for i=#state.created,startIndex,-1 do table.remove(state.created,i)end end
+    if ok then
+        local deleted={};for i=startIndex,#state.created do deleted[#deleted+1]=state.created[i]end
+        local saved,why=pcall(Journal.ForgetDeleted,deleted)
+        if not saved and state.job then state.job.CheckpointError=tostring(why)end
+        for i=#state.created,startIndex,-1 do table.remove(state.created,i)end
+    end
     return ok,err
 end
 local function run(label,fn,isBuild)
     if state.busy then log("Дождись завершения текущей операции");return end
     state.busy,state.cancel,state.paused=true,false,false
+    Journal.Deactivate();state.acquireMatches=nil;state.settingsOnly=false;state.reusedParts={}
     state.job={Format="ZeroJJSReportV1",Operation=label,PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,StartedAt=os.time(),PausedSeconds=0,Commands=0,Retries=0,AdaptiveDelay=config.Delay,Success=false,OwnedAtStart=#state.created}
     local started=os.clock()
     task.spawn(function()
@@ -414,6 +491,8 @@ local pauseButton=widget(build,"TextButton","Pause / Resume",0,244,160,40)
 local stopButton=widget(build,"TextButton","Stop",171,244,160,40)
 local destroyButton=widget(build,"TextButton","Destroy created",342,244,160,40)
 local hideButton=widget(build,"TextButton","Скрыть предпросмотр",0,294,502,36)
+local resumeButton=widget(build,"TextButton","Resume / продолжить",0,338,246,30)
+local settingsOnlyButton=widget(build,"TextButton","Only settings",256,338,246,30)
 local stealer=bodies.Stealer
 local stealerHint=widget(stealer,"TextLabel","Сохраняет Buildable и физические logic blocks текущей загруженной карты.",0,0,502,70);stealerHint.BackgroundTransparency=1
 local saveWorld=widget(stealer,"TextButton","[✓] Save World Position",0,84,502,40)
@@ -432,10 +511,81 @@ local rollbackToggle=widget(options,"TextButton","[ ] Rollback On Error",0,182,5
 local groundToggle=widget(options,"TextButton","[ ] Ground Snap",0,222,502,32)
 local settingsButton=widget(options,"TextButton","Save Settings",0,262,502,32)
 local optionHint=widget(options,"TextLabel","Normal: 1 / 1 · Rapid: 2 / 16 · Batch: 4 / 48\nОчередь создания / размер групп. NPC.Trig только сохраняется.",0,302,502,64);optionHint.BackgroundTransparency=1;optionHint.TextSize=13
+local compareBody=bodies.Compare
+local scanButton=widget(compareBody,"TextButton","Сравнить с сохранением",0,0,246,36)
+local repairButton=widget(compareBody,"TextButton","Восстановить выбранное",256,0,246,36)
+local compareSummary=widget(compareBody,"TextLabel","Только чтение до нажатия «Восстановить выбранное».",0,42,502,40);compareSummary.BackgroundTransparency=1
+local rowsFrame=Instance.new("ScrollingFrame")
+rowsFrame.Size,rowsFrame.Position=UDim2.fromOffset(502,232),UDim2.fromOffset(0,86)
+rowsFrame.BackgroundTransparency,rowsFrame.BorderSizePixel,rowsFrame.ScrollBarThickness=1,0,6
+rowsFrame.CanvasSize,rowsFrame.Parent=UDim2.fromOffset(0,0),compareBody
+local previousPage=widget(compareBody,"TextButton","← Назад",0,328,160,34)
+local nextPage=widget(compareBody,"TextButton","Далее →",171,328,160,34)
+local selectPage=widget(compareBody,"TextButton","Выбрать страницу",342,328,160,34)
+state.auditSelected={};state.auditPage=1;state.auditConnections={}
+local function auditClear()
+    for _,c in ipairs(state.auditConnections)do c:Disconnect()end;state.auditConnections={}
+    for _,v in ipairs(rowsFrame:GetChildren())do if v:IsA("GuiObject")then v:Destroy()end end
+    if state.auditAdornment then state.auditAdornment:Destroy();state.auditAdornment=nil end
+end
+local function auditHighlight(row)
+    if state.auditAdornment then state.auditAdornment:Destroy()end
+    local model=Instance.new("Model");model.Name="ZeroJJSComparison";model.Parent=workspace;state.auditAdornment=model
+    local target=row.Part
+    if not(target and target.Parent)then
+        target=Instance.new("Part");target.Anchored=true;target.CanCollide=false;target.CanTouch=false;target.CanQuery=false
+        target.CFrame,target.Size=row.Request.CFrame,vec(row.Request.Size);target.Transparency=0.8;target.Color=Color3.fromRGB(255,100,50);target.Parent=model
+    end
+    local outline=Instance.new("SelectionBox");outline.Adornee=target;outline.Color3=Color3.fromRGB(255,180,40);outline.LineThickness=0.06;outline.Parent=model
+end
+local function auditRender()
+    auditClear()
+    local scan=state.auditScan;if not scan then return end
+    local pageSize=40;local pages=math.max(1,math.ceil(#scan.Rows/pageSize))
+    state.auditPage=math.clamp(state.auditPage,1,pages)
+    local first=(state.auditPage-1)*pageSize+1
+    local count=0
+    for i=first,math.min(first+pageSize-1,#scan.Rows)do
+        local row=scan.Rows[i];local y=count*46;count=count+1
+        local checked=state.auditSelected[row.Id]
+        local label=(row.Args and(checked and"[✓] "or"[ ] ")or"[!] ")..row.Key.." "..row.Name.." · "..row.Property
+        local button=widget(rowsFrame,"TextButton",label,0,y,488,40)
+        state.auditConnections[#state.auditConnections+1]=button.MouseButton1Click:Connect(function()
+            if state.busy then return end
+            if row.Args then state.auditSelected[row.Id]=not state.auditSelected[row.Id]end
+            auditRender();auditHighlight(row)
+            local function textValue(v)
+                local ok,s=pcall(function()return Http:JSONEncode(v)end)
+                return ok and string.sub(s,1,100)or tostring(v)
+            end
+            log(row.Key.." "..row.Property.." | сохранено: "..textValue(row.Expected).." | сейчас: "..textValue(row.Actual))
+        end)
+    end
+    rowsFrame.CanvasSize=UDim2.fromOffset(0,count*46)
+    local c=scan.Counts
+    compareSummary.Text="Сопоставлено: "..c.Matched.." · нет: "..c.Missing.." · неоднозначно: "..(c.Ambiguous+c.Unresolved).." · настроек отличается: "..c.Differences.." | "..state.auditPage.." / "..pages
+end
+local function auditPlacement()
+    local ok,cp=pcall(Journal.Read,state.sourceRaw)
+    if ok then return cf(cp.Transform),{Token=cp.Token,Records=cp.Records}end
+    return state.previewShift or transform(),{}
+end
+local function auditScan(shift,options)
+    assert(state.data and state.sourceRaw,"Сначала Load File")
+    Transfer.Validate(state.data)
+    progress("Сопоставление существующих блоков",0,1)
+    local scan=Reconcile.Scan(state.data,shift,config.CopyLogicBlocks,candidates(),options)
+    state.auditScan,state.auditShift,state.auditOptions,state.auditRaw=scan,shift,options,state.sourceRaw
+    auditRender()
+    return scan
+end
 local function idle(fn)return function(...)if state.busy then log("Настройки заблокированы до завершения операции");return end;local ok,err=pcall(fn,...);if not ok then log(tostring(err))end end end
 local function flag(button,key,label)
     button.Text=(config[key]and"[✓] "or"[ ] ")..label
-    connect(button.MouseButton1Click,idle(function()config[key]=not config[key];button.Text=(config[key]and"[✓] "or"[ ] ")..label;previewClear()end))
+    connect(button.MouseButton1Click,idle(function()
+        config[key]=not config[key];button.Text=(config[key]and"[✓] "or"[ ] ")..label;previewClear()
+        if key=="OriginalPosition"or key=="CopyLogicBlocks"or key=="GroundSnap"then state.auditScan=nil;state.auditSelected={};auditRender()end
+    end))
 end
 flag(originalPosition,"OriginalPosition","Original Position");flag(saveWorld,"SaveWorldPosition","Save World Position")
 flag(copyLogic,"CopyLogicBlocks","Copy Logic Blocks");flag(previewToggle,"PreviewEnabled","Preview Enabled");flag(rollbackToggle,"RollbackOnError","Rollback On Error")
@@ -461,25 +611,27 @@ connect(delayBox.FocusLost,function()
     if not(n and n>=0.01 and n<=2)then delayBox.Text=tostring(config.Delay);log("Build Delay: 0.01–2 секунды");return end
     speedDelay(n)
 end)
-connect(rotationBox.FocusLost,idle(function()local n=tonumber(rotationBox.Text);assert(n and n==n and math.abs(n)<=36000,"Некорректный угол");config.Rotation=n;previewClear()end))
+connect(rotationBox.FocusLost,idle(function()local n=tonumber(rotationBox.Text);assert(n and n==n and math.abs(n)<=36000,"Некорректный угол");config.Rotation=n;previewClear();state.auditScan=nil;state.auditSelected={};auditRender()end))
 connect(offsetBox.FocusLost,idle(function()
     local values={};for value in string.gmatch(offsetBox.Text,"[^,]+")do local n=tonumber(value);assert(n,"Offset: некорректное число");values[#values+1]=n end
     assert(#values==3,"Offset: три числа через запятую")
     for _,n in ipairs(values)do assert(n==n and math.abs(n)<=100000,"Некорректный Offset")end
     config.Offset=values
-    previewClear()
+    previewClear();state.auditScan=nil;state.auditSelected={};auditRender()
 end))
 connect(loadButton.MouseButton1Click,function()run("Загрузка",function()
     local path=filename.Text:match("^%s*(.-)%s*$");assert(path~="","Укажи имя файла")
-    local data=Http:JSONDecode(readfile(path));Transfer.Validate(data)
-    state.data=data
+    local raw=readfile(path)
+    local data=Http:JSONDecode(raw);Transfer.Validate(data)
+    state.data,state.sourceRaw,state.sourceFile=data,raw,path
+    state.auditScan=nil;state.auditSelected={};auditRender()
     if data.ZeroNormalized then config.OriginalPosition=false;originalPosition.Text="[ ] Original Position"end
     preview()
     return {File=path,Parts=#data.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0}
 end)end)
 connect(listButton.MouseButton1Click,idle(function()
     assert(type(listfiles)=="function","listfiles unavailable")
-    local names={};for _,path in ipairs(listfiles(""))do if path:match("%.autov2$")or path:match("%.zerojjs$")then names[#names+1]=path end end
+    local names={};for _,path in ipairs(listfiles(""))do if(path:match("%.autov2$")or path:match("%.zerojjs$"))and not path:find("zero_jjs_resume_source_",1,true)then names[#names+1]=path end end
     table.sort(names);state.files=names
     if #names==0 then log("Файлы .autov2 не найдены");return end
     state.fileIndex=((state.fileIndex or 0)%#names)+1;filename.Text=names[state.fileIndex]
@@ -507,8 +659,62 @@ connect(buildButton.MouseButton1Click,function()run("Постройка",functio
     state.job.LoadedMap=stats;state.job.CopyLogicBlocks=config.CopyLogicBlocks
     assert(#state.created==0,"Остались блоки прошлой постройки: сначала Destroy created или перезапуск скрипта")
     local shift=state.previewShift or transform();previewClear()
+    Journal.Begin(assert(state.sourceRaw,"Load File again"),state.sourceFile,shift,config.CopyLogicBlocks)
     return Transfer.Build(state.data,shift,config.CopyLogicBlocks)
 end,true)end)
+connect(resumeButton.MouseButton1Click,function()run("Продолжение",function()
+    assert(state.data and state.sourceRaw,"Сначала Load File")
+    assert(not workspace.StreamingEnabled,"Resume требует полной реплики карты: StreamingEnabled включён")
+    Transfer.Validate(state.data)
+    local cp=Journal.Read(state.sourceRaw);local shift=cf(cp.Transform)
+    local requests=Reconcile.Requests(state.data,shift,cp.CopyLogicBlocks,false)
+    progress("Поиск блоков контрольной точки",0,#requests)
+    local matched=Reconcile.Match(requests,candidates(),{Token=cp.Token,Records=cp.Records})
+    for _,r in ipairs(requests)do
+        local m=matched[r.Key]
+        assert(m.Status=="Matched"or(m.Status=="Missing"and not cp.IncompleteMetadata),"Продолжение остановлено: "..r.Key.." ("..m.Status.."). Используй Compare; дубликаты не создавались.")
+    end
+    Journal.Activate(cp);state.acquireMatches=matched
+    previewClear()
+    local result=Transfer.Build(state.data,shift,cp.CopyLogicBlocks,{Resume=true})
+    result.Reused=state.job.Reused or 0;return result
+end,true)end)
+connect(settingsOnlyButton.MouseButton1Click,function()run("Только настройки",function()
+    assert(state.data and state.data.LogicBlocks,"В файле нет физических logic blocks")
+    assert(not workspace.StreamingEnabled,"Only settings требует полной реплики карты: StreamingEnabled включён")
+    Transfer.Validate(state.data)
+    local shift,options=auditPlacement();options.OnlyLogic=true
+    local requests=Reconcile.Requests(state.data,shift,true,true)
+    local matched=Reconcile.Match(requests,candidates(),options)
+    for _,r in ipairs(requests)do assert(matched[r.Key].Status=="Matched","Только настройки: блок "..r.Key.." не найден однозначно. Сначала Compare.")end
+    state.acquireMatches,state.settingsOnly=matched,true;previewClear()
+    return Transfer.Build(state.data,shift,true,{SettingsOnly=true})
+end)end)
+connect(scanButton.MouseButton1Click,function()run("Сравнение",function()
+    assert(state.data,"Сначала Load File")
+    local shift,options=auditPlacement()
+    local scan=auditScan(shift,options)
+    local report=Reconcile.Report(scan)
+    writefile("zero_jjs_comparison.json",Http:JSONEncode(report))
+    return {Success=true,Comparison=report}
+end)end)
+connect(repairButton.MouseButton1Click,function()run("Выбранные настройки",function()
+    assert(state.auditScan and state.auditRaw==state.sourceRaw,"Сначала выполни Compare для загруженного файла")
+    local any=false;for _,enabled in pairs(state.auditSelected)do if enabled then any=true;break end end
+    assert(any,"Выбери строки настроек в Compare")
+    local scan=auditScan(state.auditShift,state.auditOptions)
+    local result=Reconcile.Repair(scan,state.auditSelected)
+    state.auditSelected={}
+    auditScan(state.auditShift,state.auditOptions)
+    return result
+end)end)
+connect(previousPage.MouseButton1Click,idle(function()state.auditPage=state.auditPage-1;auditRender()end))
+connect(nextPage.MouseButton1Click,idle(function()state.auditPage=state.auditPage+1;auditRender()end))
+connect(selectPage.MouseButton1Click,idle(function()
+    if not state.auditScan then return end
+    for i=(state.auditPage-1)*40+1,math.min(state.auditPage*40,#state.auditScan.Rows)do local row=state.auditScan.Rows[i];if row.Args then state.auditSelected[row.Id]=true end end
+    auditRender()
+end))
 connect(previewButton.MouseButton1Click,idle(preview));connect(hideButton.MouseButton1Click,idle(previewClear))
 connect(pauseButton.MouseButton1Click,function()if state.busy then state.paused=not state.paused;log(state.paused and "Пауза"or"Продолжение")end end)
 connect(stopButton.MouseButton1Click,function()if state.busy then state.cancel=true;state.paused=false;log("Остановка...")end end)
@@ -534,7 +740,7 @@ connect(title.MouseButton2Click,function()
 end)
 state.close=function()
     if state.busy then state.cancel=true;state.paused=false;log("Остановка; после завершения нажми закрыть ещё раз");return end
-    previewClear();for _,c in ipairs(state.connections)do c:Disconnect()end
+    checkpoint(true);auditClear();previewClear();for _,c in ipairs(state.connections)do c:Disconnect()end
     gui:Destroy();if env.ZeroJJSBuilder==state then env.ZeroJJSBuilder=nil end
 end
 connect(closeButton.MouseButton1Click,state.close)

@@ -63,6 +63,7 @@ function CF.__mul(a,b)
 end
 local transform=cf({102,-35,7,0,0,-1,0,1,0,1,0,0})
 local Logic=PROFILE({decode=DECODE,compress=function(s)return "Z:"..s end,cf=cf,vec=function(v)return {type="Vector3",values=v}end})
+assert(not Logic.Equal(6494549693,6494549694),"Large numeric IDs were compared with a relative tolerance")
 local D,commands,parts,logic,nativeCalls={},0,{},{},{}
 D.cf=cf;D.vec=function(v)return{type="Vector3",values=v}end;D.color=function(v)return{type="Color3",values=v}end
 D.pack=function(v)return v end;D.gate=function()end;D.await=function(f)return f()end
@@ -156,6 +157,52 @@ commands=0;parts={};logic={}
 local normal=T.Build(DATA,transform,true)
 assert(normal.Success and commands>batchCommands)
 local normalCommands=commands
+-- Audit the full map without issuing any native commands, including overlaps.
+local auditCandidates={}
+for i,p in ipairs(parts)do auditCandidates[#auditCandidates+1]={Part=p,Kind="geometry",Name=p.Name,ClassName=p.ClassName,Tag="test|g:"..i}end
+for i,p in ipairs(logic)do auditCandidates[#auditCandidates+1]={Part=p,Kind="logic",Name=p.Name,ClassName=p.ClassName,Tag="test|l:"..i}end
+D.position=function(v)local a=v.CFrame and v.CFrame.values or v.values;return {a[1],a[2],a[3]}end
+D.near=function(p,pose)local a,b=p.CFrame.values,pose.values;return math.abs(a[1]-b[1])<0.025 and math.abs(a[2]-b[2])<0.025 and math.abs(a[3]-b[3])<0.025 end
+D.geometryRead=function(p,key)if key=="Color"then return p.Color.values elseif key=="Material"then return p.Material.Name else return p[key]end end
+D.logicRead=function(p,plan)if plan.SoundProperty then return p.Sound[plan.SoundProperty]else return p.Attributes[plan.Attribute]end end
+local reconciler=RECONCILE(D,Logic)
+local audit=reconciler.Scan(DATA,transform,true,auditCandidates,{Token="test"})
+assert(audit.Counts.Matched==EXPECT.Parts+EXPECT.LogicBlocks and audit.Counts.Differences==0)
+assert(commands==normalCommands,"Audit issued native writes")
+-- Settings-only uses the existing logic instances and issues no geometry moves.
+local existingParts,existingLogic=parts,logic
+local oldApply=D.apply
+D.apply=function(label,args,verify)assert(args[1]~="Move","Settings-only moved geometry");return oldApply(label,args,verify)end
+D.acquire=function(requests)
+    local result={}
+    for i,r in ipairs(requests)do assert(r.Kind=="logic");result[i]=existingLogic[r.SourceIndex]end
+    return result
+end
+local settingsOnly=T.Build(DATA,transform,true,{SettingsOnly=true})
+assert(settingsOnly.Success and settingsOnly.Parts==0 and settingsOnly.LogicBlocks==EXPECT.LogicBlocks)
+assert(parts==existingParts and logic==existingLogic)
+D.apply=oldApply;D.acquire=nil
+-- Resume reuses acknowledged slots; only genuinely missing slots are created.
+table.remove(parts,#parts);table.remove(logic,#logic)
+local reused,createdOnResume={},0
+D.reused=function(p)return reused[p]end
+D.acquire=function(requests)
+    local result={}
+    for i,r in ipairs(requests)do
+        local pool=r.Kind=="geometry"and parts or logic
+        local existing=pool[r.SourceIndex]
+        if existing then result[i]=existing;reused[existing]=true
+        else result[i]=D.createMany({r})[1];createdOnResume=createdOnResume+1 end
+    end
+    return result
+end
+D.apply=function(label,args,verify)
+    if label=="Disconnect inputs"then for _,p in ipairs(args[2])do assert(not reused[p],"Resume disconnected a completed block")end end
+    return oldApply(label,args,verify)
+end
+local resumed=T.Build(DATA,transform,true,{Resume=true})
+assert(resumed.Success and createdOnResume==2 and #parts==EXPECT.Parts and #logic==EXPECT.LogicBlocks)
+D.acquire=nil;D.reused=nil;D.apply=oldApply
 -- A user edit after successful setters is reported, never a deletion trigger.
 local priorReferences=D.verifyReferences
 D.verifyReferences=function(bundle,objects)
@@ -224,7 +271,7 @@ QD.owned=function(p)owned[#owned+1]=p;if #owned==3 then cancelled=true end end
 assert(not pcall(queue,unique));assert(#owned==4 and sends==4 and disconnected==5)
 return ENCODE({Success=true,Geometry=EXPECT.Parts,LogicBlocks=EXPECT.LogicBlocks,DictionaryByteExact=EXPECT.Dicts,BatchPropertyCommands=batchCommands,NormalPropertyCommands=normalCommands,QueueWindowMax=windowMax,CoincidentCreations="serialized",CreateRetryCount=0,RejectionPreflight=true,QueueCancellationCleanup=true,Environment="Fengari Lua 5.3 with modeled server; not Roblox"})
 `;
-const code=`local PROFILE=(function()\n${src('LogicProfile')}\nend)()\nlocal QUEUE=(function()\n${src('CreateQueue')}\nend)()\nlocal TRANSFER=(function()\n${src('Transfer')}\nend)()\n${fixture}`;
+const code=`local PROFILE=(function()\n${src('LogicProfile')}\nend)()\nlocal QUEUE=(function()\n${src('CreateQueue')}\nend)()\nlocal TRANSFER=(function()\n${src('Transfer')}\nend)()\nlocal RECONCILE=(function()\n${src('Reconcile')}\nend)()\n${fixture}`;
 
 let status=laux.luaL_loadstring(L,to_luastring(code));if(status===lua.LUA_OK)status=lua.lua_pcall(L,0,1,0);
 if(status!==lua.LUA_OK)throw Error(to_jsstring(lua.lua_tolstring(L,-1)));
