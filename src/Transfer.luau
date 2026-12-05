@@ -6,33 +6,48 @@ return function(D,Logic)
         assert(type(v)=="table" and #v==n,"Invalid vector length")
         for i=1,n do assert(finite(v[i]),"Invalid vector component")end
     end
-    function T.Validate(data)
+    function T.Validate(data,options)
+        options=options or{}
+        local plan={Geometry={},Decals={},Skipped={},SkippedParts=0,SkippedDecals=0,Parts=0}
+        local function skipped(kind,index,reason,record)
+            assert(options.SkipUnsupportedParts,reason)
+            plan.Skipped[#plan.Skipped+1]={Kind=kind,Index=index,Reason=reason,ClassName=record and record.ClassName,Shape=record and record.Shape,PartIndex=record and record.PartIndex}
+            local key=kind=="geometry"and"SkippedParts"or"SkippedDecals"
+            plan[key]=plan[key]+1
+        end
         assert(type(data)=="table" and type(data.Parts)=="table","Missing Parts")
         assert(#data.Parts<=20000,"Geometry count exceeds configured limit")
         assert(data.UseWorldCoordinates==true,"Only world-coordinate .autov2 files are supported")
         for i,p in ipairs(data.Parts)do
             local label="Part "..i
-            assert((p.ClassName=="Part" or p.ClassName=="SpawnLocation") and (p.Shape==nil or p.Shape=="Block"),label..": no measured Create contract for this class/shape")
+            assert(type(p)=="table",label..": invalid record")
+            local unsupported
+            if not((p.ClassName=="Part" or p.ClassName=="SpawnLocation") and (p.Shape==nil or p.Shape=="Block"))then unsupported=label..": no measured Create contract for this class/shape"end
             tuple(p.CFrame,12);tuple(p.Size,3);tuple(p.Color,3)
             for _,x in ipairs(p.Size)do assert(x>0,label..": non-positive size")end
             for _,x in ipairs(p.Color)do assert(x>=0 and x<=1,label..": invalid color")end
             assert(type(p.Material)=="string" and D.materialExists(p.Material),label..": invalid material")
             assert(finite(p.Transparency) and p.Transparency>=0 and p.Transparency<=1,label..": invalid transparency")
-            assert((p.Reflectance or 0)==0,label..": no observed setter for Reflectance")
+            if(p.Reflectance or 0)~=0 then unsupported=unsupported or(label..": no observed setter for Reflectance")end
             assert(type(p.CanCollide)=="boolean",label..": invalid collision flag")
             for _,key in ipairs({"CastShadow","Breakable","Neutral"})do
                 assert(p[key]==nil or type(p[key])=="boolean",label..": invalid "..key)
             end
+            if unsupported then skipped("geometry",i,unsupported,p)
+            else plan.Geometry[i]=true;plan.Parts=plan.Parts+1 end
         end
-        for _,d in ipairs(data.Decals or {})do
+        for i,d in ipairs(data.Decals or {})do
             assert(type(d.PartIndex)=="number" and d.PartIndex%1==0 and data.Parts[d.PartIndex],"Invalid decal parent")
             -- The measured Spawn Create reproduces its default decal. There is
             -- no captured arbitrary-decal setter; fail before mutating anything.
-            assert(data.Parts[d.PartIndex].ClassName=="SpawnLocation" and d.Texture=="rbxasset://textures/SpawnLocation.png" and d.Face=="Top" and (d.Transparency or 0)==0,"No measured server contract for this decal")
-            if d.Color3 then tuple(d.Color3,3);assert(Logic.Equal(d.Color3,{1,1,1}),"Non-default spawn decal color")end
+            local reason
+            if not plan.Geometry[d.PartIndex]then reason="Parent geometry was skipped"
+            elseif not(data.Parts[d.PartIndex].ClassName=="SpawnLocation" and d.Texture=="rbxasset://textures/SpawnLocation.png" and d.Face=="Top" and (d.Transparency or 0)==0)then reason="No measured server contract for this decal"end
+            if d.Color3 then tuple(d.Color3,3);if not Logic.Equal(d.Color3,{1,1,1})then reason=reason or"Non-default spawn decal color"end end
+            if reason then skipped("decal",i,reason,d)else plan.Decals[#plan.Decals+1]=d end
         end
         if data.LogicBlocks then Logic.Validate(data.LogicBlocks)end
-        return true
+        return true,plan
     end
     local function groups(list,key)
         local result,index={},{}
@@ -84,20 +99,24 @@ return function(D,Logic)
     end
     function T.Build(data,transform,copyLogic,options)
         options=options or{}
-        T.Validate(data)
+        local _,preflight=T.Validate(data,options)
+        if D.preflight then D.preflight(preflight)end
         local bundle=copyLogic and data.LogicBlocks or nil
         -- Validate/encode every Dict before the first Create.
         local plans={}
         if bundle then for i,b in ipairs(bundle.Blocks)do D.gate();plans[i]=Logic.Plan(b,transform)end end
         local requests={}
         if not options.SettingsOnly then
-        for i,p in ipairs(data.Parts)do requests[i]={Key="g:"..i,SourceIndex=i,Kind="geometry",Name=p.ClassName=="SpawnLocation" and "Spawn" or "Part",ClassName=p.ClassName,CFrame=transform*D.cf(p.CFrame),Size=p.Size,Record=p}end
+        for i,p in ipairs(data.Parts)do if preflight.Geometry[i]then requests[#requests+1]={Key="g:"..i,SourceIndex=i,Kind="geometry",Name=p.ClassName=="SpawnLocation" and "Spawn" or "Part",ClassName=p.ClassName,CFrame=transform*D.cf(p.CFrame),Size=p.Size,Record=p}end end
         end
         D.progress("Создание геометрии",0,#requests)
         local acquire=D.acquire or D.createMany
         local geometry=acquire(requests)
-        local entries={}
-        for i,r in ipairs(requests)do entries[i]={Part=geometry[i],CFrame=r.CFrame,Size=r.Size,Record=r.Record}end
+        local entries,geometryByIndex={},{}
+        for i,r in ipairs(requests)do
+            entries[i]={Part=geometry[i],CFrame=r.CFrame,Size=r.Size,Record=r.Record,SourceIndex=r.SourceIndex}
+            geometryByIndex[r.SourceIndex]=geometry[i]
+        end
         move(entries)
         local specs={
             {"Color",function(p)return D.color(p.Color)end,function(p)return D.pack(p.Color).values end,function(p)return p.Color end},
@@ -130,8 +149,8 @@ return function(D,Logic)
                 end,key)
             end
         end
-        for _,d in ipairs(not options.SettingsOnly and(data.Decals or{})or{})do
-            assert(D.await(function()return D.decalMatches(geometry[d.PartIndex],d)end),"Spawn decal differs from the save")
+        for _,d in ipairs(not options.SettingsOnly and preflight.Decals or{})do
+            assert(D.await(function()return D.decalMatches(geometryByIndex[d.PartIndex],d)end),"Spawn decal differs from the save")
         end
         local logicParts={}
         local settingsTotal,settingsApplied=0,0
@@ -215,13 +234,13 @@ return function(D,Logic)
         D.progress("Финальная проверка свойств",0,#entries+#logicParts)
         for i,e in ipairs(entries)do
             D.gate()
-            if not D.poseMatches(e.Part,e.CFrame,e.Size)then changed("geometry",i,e.Record.ClassName,"CFrame/Size")end
-            for _,spec in ipairs(specs)do if not Logic.Equal(spec[3](e.Part),spec[4](e.Record))then changed("geometry",i,e.Record.ClassName,spec[1])end end
+            if not D.poseMatches(e.Part,e.CFrame,e.Size)then changed("geometry",e.SourceIndex,e.Record.ClassName,"CFrame/Size")end
+            for _,spec in ipairs(specs)do if not Logic.Equal(spec[3](e.Part),spec[4](e.Record))then changed("geometry",e.SourceIndex,e.Record.ClassName,spec[1])end end
             for _,key in ipairs({"Breakable","CastShadow","Neutral"})do
                 if e.Record[key]~=nil then
                     local actual
                     if key=="Breakable"then actual=D.isBreakable(e.Part)else actual=e.Part[key]end
-                    if actual~=e.Record[key]then changed("geometry",i,e.Record.ClassName,key)end
+                    if actual~=e.Record[key]then changed("geometry",e.SourceIndex,e.Record.ClassName,key)end
                 end
             end
         end
@@ -234,7 +253,7 @@ return function(D,Logic)
             end
         end
         D.progress("Финальная проверка свойств",#entries+#logicParts,#entries+#logicParts)
-        return {Parts=#geometry,LogicBlocks=#logicParts,SettingsVerified=settingsApplied,SettingsExpected=settingsTotal,CapturedOnly=bundle and Logic.Validate(bundle)or{},Success=#changes==0,CompletedWithChanges=#changes>0,Changes=changes}
+        return {Parts=#geometry,LogicBlocks=#logicParts,SettingsVerified=settingsApplied,SettingsExpected=settingsTotal,CapturedOnly=bundle and Logic.Validate(bundle)or{},Success=#changes==0,CompletedWithChanges=#changes>0,Changes=changes,Skipped=preflight.Skipped,SkippedParts=preflight.SkippedParts,SkippedDecals=preflight.SkippedDecals,Partial=preflight.SkippedParts+preflight.SkippedDecals>0}
     end
     return T
 end

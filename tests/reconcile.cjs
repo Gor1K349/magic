@@ -140,13 +140,13 @@ local JD={placeId=9391468976,placeVersion=3695,jobId="server-a",token=function()
     tag=function(p,t)p.Tag=t end,
 }
 local C=CHECKPOINT(JD)
-local cp=C.Begin("source-v1","map.autov2",cf(identity),true)
+local cp=C.Begin("source-v1","map.autov2",cf(identity),true,true)
 C.Bind(image,{Key="l:1",Kind="logic",SourceIndex=1,Name="Image",ClassName="Part"},true)
 C.Save();C.Save()
 assert(image.Tag=="token1|l:1")
 local restarted=CHECKPOINT(JD)
 local loaded=restarted.Read("source-v1")
-assert(loaded.Records["l:1"].CFrame[1]==10 and loaded.CopyLogicBlocks)
+assert(loaded.Records["l:1"].CFrame[1]==10 and loaded.CopyLogicBlocks and loaded.SkipUnsupportedParts==true)
 assert(not pcall(restarted.Read,"different source"))
 JD.jobId="server-b";assert(not pcall(restarted.Read,"source-v1"));JD.jobId="server-a"
 local latest=loaded.Sequence%2+1
@@ -156,6 +156,7 @@ assert(fallback.Sequence<loaded.Sequence and fallback.IncompleteMetadata)
 -- Persist intent before Create; an unacknowledged slot must not be retried.
 local second=CHECKPOINT(JD)
 local fresh=second.Begin("source-v2","second.autov2",cf(identity),true)
+assert(fresh.SkipUnsupportedParts==false)
 second.BeforeCreate({Key="l:9",Kind="logic",SourceIndex=9,Name="Image",ClassName="Part",CFrame=cf(pose(9)),Size={1,1,1}})
 local crashed=CHECKPOINT(JD).Read("source-v2")
 assert(crashed.Records["l:9"].Pending)

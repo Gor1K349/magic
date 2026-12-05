@@ -39,12 +39,13 @@ return function(D)
         for key,r in pairs(cp.Records)do if r.Pending then pending[key]=r end end
         return cp
     end
-    function C.Begin(raw,source,shift,copyLogic)
+    function C.Begin(raw,source,shift,copyLogic,skipUnsupportedParts)
         readSlots()
         local token=D.token():gsub("%W","")
         local shadow="zero_jjs_resume_source_"..token..".autov2"
         D.write(shadow,raw)
         current={Format="ZeroJJSCheckpointV1",Token=token,SourceFile=source,SourceShadow=shadow,PendingFile="zero_jjs_pending_"..token..".json",Transform=D.components(shift),CopyLogicBlocks=copyLogic,PlaceId=D.placeId,PlaceVersion=D.placeVersion,JobId=D.jobId,Records={},Sequence=sequence}
+        current.SkipUnsupportedParts=skipUnsupportedParts==true
         refs,pending={},{};D.write(current.PendingFile,D.encode(pending));C.Save();return current
     end
     function C.BeforeCreate(request)

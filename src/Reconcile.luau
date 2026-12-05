@@ -1,10 +1,10 @@
 -- Read-only matching and difference planning. No Create/Delete command lives here.
 return function(D,Logic)
     local R={}
-    function R.Requests(data,shift,copyLogic,onlyLogic)
+    function R.Requests(data,shift,copyLogic,onlyLogic,geometry)
         local requests={}
         if not onlyLogic then
-            for i,p in ipairs(data.Parts)do requests[#requests+1]={Key="g:"..i,Kind="geometry",Index=i,Name=p.ClassName=="SpawnLocation"and"Spawn"or"Part",ClassName=p.ClassName,CFrame=shift*D.cf(p.CFrame),Size=p.Size,Record=p}end
+            for i,p in ipairs(data.Parts)do if not geometry or geometry[i]then requests[#requests+1]={Key="g:"..i,Kind="geometry",Index=i,Name=p.ClassName=="SpawnLocation"and"Spawn"or"Part",ClassName=p.ClassName,CFrame=shift*D.cf(p.CFrame),Size=p.Size,Record=p}end end
         end
         if copyLogic and data.LogicBlocks then
             for i,p in ipairs(data.LogicBlocks.Blocks)do requests[#requests+1]={Key="l:"..i,Kind="logic",Index=i,Name=p.Name,ClassName=p.ClassName,CFrame=shift*D.cf(p.WorldCFrame),Size=p.Size,Record=p}end
@@ -80,9 +80,9 @@ return function(D,Logic)
     end
     function R.Scan(data,shift,copyLogic,candidates,options)
         options=options or{}
-        local requests=R.Requests(data,shift,copyLogic,options.OnlyLogic)
+        local requests=R.Requests(data,shift,copyLogic,options.OnlyLogic,options.Geometry)
         local matches=R.Match(requests,candidates,options)
-        local scan={Matches=matches,Rows={},Counts={Matched=0,Missing=0,Ambiguous=0,Unresolved=0,Differences=0},Shift=shift}
+        local scan={Matches=matches,Rows={},Counts={Matched=0,Missing=0,Ambiguous=0,Unresolved=0,Differences=0},Shift=shift,Skipped=options.Skipped or{}}
         local function row(m,op,expected,actual,args,check,prepare)
             scan.Rows[#scan.Rows+1]={Id=m.Key.."/"..op,Key=m.Key,Kind=m.Request.Kind,Index=m.Request.Index,Name=m.Request.Name,Property=op,Status=m.Status,Expected=brief(expected),Actual=brief(actual),Part=m.Part,Request=m.Request,Args=args,Check=check,Prepare=prepare}
             if args then scan.Counts.Differences=scan.Counts.Differences+1 end
@@ -141,7 +141,7 @@ return function(D,Logic)
     function R.Report(scan)
         local rows={}
         for _,r in ipairs(scan.Rows)do rows[#rows+1]={Id=r.Id,Key=r.Key,Name=r.Name,Property=r.Property,Status=r.Status,Expected=r.Expected,Actual=r.Actual,Repairable=r.Args~=nil}end
-        return {Counts=scan.Counts,Rows=rows}
+        return {Counts=scan.Counts,Rows=rows,Skipped=scan.Skipped}
     end
     function R.Repair(scan,selected)
         local actions={}

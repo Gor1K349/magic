@@ -229,6 +229,61 @@ DATA.LogicBlocks.Source.PlaceVersion=3695
 local priorTexture=DATA.Decals[1].Texture;DATA.Decals[1].Texture="custom"
 assert(not pcall(T.Build,DATA,transform,true));assert(#parts==beforeParts)
 DATA.Decals[1].Texture=priorTexture
+-- Partial builds retain original source indices, spawn parents and logic links.
+local originalData=ENCODE(DATA)
+DATA.Parts[1].ClassName="MeshPart";DATA.Parts[2].Shape="Ball";DATA.Parts[3].Reflectance=0.1
+DATA.Decals[#DATA.Decals+1]={PartIndex=2,Texture="custom",Face="Top"}
+DATA.Decals[#DATA.Decals+1]={PartIndex=4,Texture="custom",Face="Top"}
+local unchanged=ENCODE(DATA)
+local _,partialPlan=T.Validate(DATA,{SkipUnsupportedParts=true})
+assert(partialPlan.SkippedParts==3 and partialPlan.SkippedDecals==2 and partialPlan.Parts==EXPECT.Parts-3)
+assert(not partialPlan.Geometry[1]and partialPlan.Geometry[4])
+local checked=false
+D.preflight=function(plan)assert(plan.SkippedParts==3);checked=true end
+local createMany=D.createMany
+local slots={}
+D.createMany=function(requests)
+    assert(checked,"Creation preceded preflight")
+    for _,r in ipairs(requests)do if r.Kind=="geometry"then assert(r.SourceIndex>3 and r.Key=="g:"..r.SourceIndex)end end
+    local created=createMany(requests)
+    for i,r in ipairs(requests)do slots[r.Key]=created[i]end
+    return created
+end
+parts={};logic={}
+local partial=T.Build(DATA,transform,true,{SkipUnsupportedParts=true})
+assert(partial.Success and partial.Partial and partial.SkippedParts==3 and partial.SkippedDecals==2)
+assert(#parts==EXPECT.Parts-3 and #logic==EXPECT.LogicBlocks and slots["g:4"]and not slots["g:1"])
+assert(ENCODE(DATA)==unchanged,"Filtering changed saved source records or decal indices")
+local partialCandidates={}
+for key,p in pairs(slots)do partialCandidates[#partialCandidates+1]={Part=p,Kind=key:sub(1,1)=="g"and"geometry"or"logic",Name=p.Name,ClassName=p.ClassName,Tag="partial|"..key}end
+local beforeAudit=commands
+local partialAudit=reconciler.Scan(DATA,transform,true,partialCandidates,{Token="partial",Geometry=partialPlan.Geometry,Skipped=partialPlan.Skipped})
+assert(partialAudit.Counts.Matched==EXPECT.Parts-3+EXPECT.LogicBlocks and partialAudit.Counts.Differences==0)
+assert(not partialAudit.Matches["g:1"]and partialAudit.Matches["g:4"].Status=="Matched"and commands==beforeAudit)
+assert(#reconciler.Report(partialAudit).Skipped==5)
+-- Resume requests the same g:N keys and never recreates skipped geometry.
+slots["g:5"]=nil;slots["l:1"]=nil
+local createdMissing=0
+D.acquire=function(requests)
+    local result={}
+    for i,r in ipairs(requests)do
+        if slots[r.Key]then result[i]=slots[r.Key]
+        else assert(r.Key=="g:5"or r.Key=="l:1");result[i]=D.createMany({r})[1];createdMissing=createdMissing+1 end
+    end
+    return result
+end
+local partialResume=T.Build(DATA,transform,true,{Resume=true,SkipUnsupportedParts=true})
+assert(partialResume.Success and createdMissing==2 and partialResume.SkippedParts==3)
+D.acquire=nil
+local createdBefore=#parts+#logic
+DATA.Parts[4].Size[1]=0
+assert(not pcall(T.Build,DATA,transform,true,{SkipUnsupportedParts=true}))
+assert(#parts+#logic==createdBefore,"Malformed geometry sent a Create")
+DATA=DECODE(unchanged)
+DATA.LogicBlocks.Blocks[1].Name="UnknownLogic"
+assert(not pcall(T.Build,DATA,transform,true,{SkipUnsupportedParts=true}))
+assert(#parts+#logic==createdBefore,"Unsupported logic was partially connected")
+DATA=DECODE(originalData);D.createMany=createMany;D.preflight=nil
 -- Queue tests: bounded window, identical-position serialization, late/missing ack.
 local clock,listener,pending,owned,sends,windowMax=0,nil,{},{},0,0
 local disconnected,unacked=0,nil
@@ -269,7 +324,7 @@ assert(not pcall(queue,requests));assert(sends==0 and disconnected==4)
 cancelled=false;pending={};owned={};sends=0
 QD.owned=function(p)owned[#owned+1]=p;if #owned==3 then cancelled=true end end
 assert(not pcall(queue,unique));assert(#owned==4 and sends==4 and disconnected==5)
-return ENCODE({Success=true,Geometry=EXPECT.Parts,LogicBlocks=EXPECT.LogicBlocks,DictionaryByteExact=EXPECT.Dicts,BatchPropertyCommands=batchCommands,NormalPropertyCommands=normalCommands,QueueWindowMax=windowMax,CoincidentCreations="serialized",CreateRetryCount=0,RejectionPreflight=true,QueueCancellationCleanup=true,Environment="Fengari Lua 5.3 with modeled server; not Roblox"})
+return ENCODE({Success=true,Geometry=EXPECT.Parts,LogicBlocks=EXPECT.LogicBlocks,DictionaryByteExact=EXPECT.Dicts,BatchPropertyCommands=batchCommands,NormalPropertyCommands=normalCommands,QueueWindowMax=windowMax,CoincidentCreations="serialized",CreateRetryCount=0,RejectionPreflight=true,QueueCancellationCleanup=true,PartialBuildSkips=3,PartialDecalSkips=2,StableSourceIndices=true,PartialResumeOnlyMissing=true,PartialAuditNoWrites=true,Environment="Fengari Lua 5.3 with modeled server; not Roblox"})
 `;
 const code=`local PROFILE=(function()\n${src('LogicProfile')}\nend)()\nlocal QUEUE=(function()\n${src('CreateQueue')}\nend)()\nlocal TRANSFER=(function()\n${src('Transfer')}\nend)()\nlocal RECONCILE=(function()\n${src('Reconcile')}\nend)()\n${fixture}`;
 

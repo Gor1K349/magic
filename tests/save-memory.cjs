@@ -120,6 +120,28 @@ const code='local PROFILE=(function()\n'+src('LogicProfile')+'\nend)()\nlocal TR
 let status=laux.luaL_loadstring(L,to_luastring(code));if(status===lua.LUA_OK)status=lua.lua_pcall(L,0,1,0);
 if(status!==lua.LUA_OK)throw Error(to_jsstring(lua.lua_tolstring(L,-1)));
 console.log(to_jsstring(lua.lua_tolstring(L,-1)));
+const visibility=runtime.slice(runtime.indexOf('local minimized=false'),runtime.indexOf('connect(minimizeButton.MouseButton1Click'));
+const visibilityFixture=String.raw`
+math.clamp=function(v,a,b)return math.max(a,math.min(b,v))end
+local panel={Visible=true,Position={X={Offset=900},Y={Offset=700}}}
+local restoreButton={Visible=false}
+local workspace={CurrentCamera={ViewportSize={X=800,Y=600}}}
+local UDim2={fromOffset=function(x,y)return {X={Offset=x},Y={Offset=y}}end}
+local drag={}
+local state={busy=true,cancel=false,paused=false}
+local selectedTab={Visible=true}
+`+visibility+String.raw`
+setMinimized(true)
+assert(not panel.Visible and restoreButton.Visible and drag==nil)
+assert(restoreButton.Position.X.Offset==650 and restoreButton.Position.Y.Offset==558)
+assert(state.busy and not state.cancel and not state.paused and selectedTab.Visible)
+setMinimized(false)
+assert(panel.Visible and not restoreButton.Visible and panel.Position.X.Offset==900)
+return "PASS: actual minimize/restore controller preserves running operation and tabs; return button stays in viewport"
+`;
+status=laux.luaL_loadstring(L,to_luastring(visibilityFixture));if(status===lua.LUA_OK)status=lua.lua_pcall(L,0,1,0);
+if(status!==lua.LUA_OK)throw Error(to_jsstring(lua.lua_tolstring(L,-1)));
+console.log(to_jsstring(lua.lua_tolstring(L,-1)));
 const send=runtime.slice(runtime.indexOf('local nextSend=0'),runtime.indexOf('local function apply('));
 const order=String.raw`
 local state={job={AdaptiveDelay=0,Commands=0},cleanup=false}

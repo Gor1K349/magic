@@ -1,4 +1,4 @@
--- zero JJS Builder 0.1.3; standalone, no upstream AutoBuilder code or UI library.
+-- zero JJS Builder 0.1.4; standalone, no upstream AutoBuilder code or UI library.
 local PROFILE={PlaceId=9391468976,PlaceVersion=3695,Timeout=8,RetryCount=2,MaxParts=20000}
 local MODES={Normal={Delay=0.08,Window=1,Batch=1},Rapid={Delay=0.04,Window=2,Batch=16},Batch={Delay=0.03,Window=4,Batch=48}}
 assert(game.PlaceId==PROFILE.PlaceId,"zero: открой Jujutsu Shenanigans")
@@ -25,7 +25,7 @@ local coreRoot=assert(map:FindFirstChild("Core"),"Map.Core missing"):FindFirstCh
 local destructRoot=assert(map:FindFirstChild("Destructible"),"Map.Destructible missing"):FindFirstChild("Buildable")
 local logicRoot=assert(workspace:FindFirstChild("Logic"),"Workspace.Logic missing")
 assert(coreRoot and destructRoot,"Buildable folders missing")
-local config={Mode="Batch",Delay=0.03,CopyLogicBlocks=true,SaveWorldPosition=true,OriginalPosition=true,PreviewEnabled=true,Offset={0,0,-25},Rotation=0,RollbackOnError=false,GroundSnap=false,RollbackPolicyVersion=2,MaxMemoryMB=4096}
+local config={Mode="Batch",Delay=0.03,CopyLogicBlocks=true,SaveWorldPosition=true,OriginalPosition=true,PreviewEnabled=true,Offset={0,0,-25},Rotation=0,RollbackOnError=false,GroundSnap=false,RollbackPolicyVersion=2,MaxMemoryMB=4096,SkipUnsupportedParts=true}
 local configPath="zero_jjs_builder_config.json"
 if type(isfile)=="function"and isfile(configPath)then
     local ok,saved=pcall(function()return Http:JSONDecode(readfile(configPath))end)
@@ -60,9 +60,11 @@ local function widget(parent,class,text,x,y,w,h)
     v.Text,v.TextWrapped,v.Parent=text,true,parent
     return v
 end
-local title=widget(panel,"TextButton","zero | JJS Builder 0.1.3",14,10,448,34)
+local title=widget(panel,"TextButton","zero | JJS Builder 0.1.4",14,10,406,34)
 title.BackgroundTransparency=1
+local minimizeButton=widget(panel,"TextButton","—",436,10,36,34)
 local closeButton=widget(panel,"TextButton","×",478,10,36,34)
+local restoreButton=widget(gui,"TextButton","zero | Открыть",28,85,150,42);restoreButton.Visible=false
 local status=widget(panel,"TextLabel","Готово. Загрузи файл или сохрани текущую карту.",14,478,502,62)
 status.BackgroundTransparency=1
 local details=widget(panel,"TextLabel","",14,542,502,45);details.BackgroundTransparency=1
@@ -70,7 +72,7 @@ local bodies,tabs={},{ }
 for i,name in ipairs({"Build","Stealer","Compare","Options"})do
     tabs[name]=widget(panel,"TextButton",name,14+(i-1)*127,54,121,36)
     local body=Instance.new(name=="Options"and"ScrollingFrame"or"Frame");body.Size,body.Position=UDim2.fromOffset(502,370),UDim2.fromOffset(14,100)
-    if name=="Options"then body.CanvasSize=UDim2.fromOffset(0,440);body.ScrollBarThickness=6;body.BorderSizePixel=0 end
+    if name=="Options"then body.CanvasSize=UDim2.fromOffset(0,490);body.ScrollBarThickness=6;body.BorderSizePixel=0 end
     body.BackgroundTransparency,body.Visible,body.Parent=1,name=="Build",panel;bodies[name]=body
 end
 local function connect(signal,fn)local c=signal:Connect(fn);state.connections[#state.connections+1]=c;return c end
@@ -343,6 +345,10 @@ local Transfer=makeTransfer({
     encode=function(v)return Http:JSONEncode(v)end,valueKey=function(v)return Http:JSONEncode(pack(v))end,
     batchSize=function()return MODES[config.Mode].Batch end,
     materialExists=function(name)return Enum.Material[name]~=nil end,
+    preflight=function(plan)
+        state.job.Skipped,state.job.SkippedParts,state.job.SkippedDecals=plan.Skipped,plan.SkippedParts,plan.SkippedDecals
+        progress("Проверка: пропуск деталей "..plan.SkippedParts..", декалей "..plan.SkippedDecals,0,plan.Parts)
+    end,
     poseMatches=poseMatches,logicMatches=logicMatches,verifyReferences=references,
     isBreakable=function(p)return p:IsDescendantOf(destructRoot)end,
     decalMatches=function(p,d)
@@ -352,6 +358,11 @@ local Transfer=makeTransfer({
         return false
     end,
 },Logic)
+local function planFor(data,skip)
+    if skip==nil then skip=config.SkipUnsupportedParts end
+    local _,plan=Transfer.Validate(data,{SkipUnsupportedParts=skip})
+    return plan
+end
 local function snapshotLogic()
     local bundle={Format=Logic.Profile.Format,Source={PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,ClientVisibleOnly=true},Blocks={},References={}}
     local ids={}
@@ -417,7 +428,10 @@ local function transform()
     local character=assert(player.Character,"Character missing")
     local root=assert(character:FindFirstChild("HumanoidRootPart"),"HumanoidRootPart missing")
     local data=assert(state.data,"Load a map first")
-    local first=data.Parts[1]and cf(data.Parts[1].CFrame)or(data.LogicBlocks and data.LogicBlocks.Blocks[1]and cf(data.LogicBlocks.Blocks[1].WorldCFrame))or CFrame.new()
+    local plan=planFor(data)
+    local first
+    for i,p in ipairs(data.Parts)do if plan.Geometry[i]then first=cf(p.CFrame);break end end
+    first=first or(data.LogicBlocks and data.LogicBlocks.Blocks[1]and cf(data.LogicBlocks.Blocks[1].WorldCFrame))or CFrame.new()
     local shift=root.CFrame*CFrame.new(table.unpack(config.Offset))*CFrame.Angles(0,math.rad(config.Rotation),0)*first:Inverse()
     if config.GroundSnap then
         local anchor=shift*first
@@ -432,7 +446,7 @@ local function transform()
                 minimum=math.min(minimum,(pose*Vector3.new(size[1]*x,size[2]*y,size[3]*z)).Y)
             end end end
         end
-        for _,p in ipairs(data.Parts)do bounds(shift*cf(p.CFrame),p.Size)end
+        for i,p in ipairs(data.Parts)do if plan.Geometry[i]then bounds(shift*cf(p.CFrame),p.Size)end end
         if minimum==math.huge then minimum=anchor.Position.Y end
         shift=CFrame.new(0,hit.Position.Y-minimum,0)*shift
     end
@@ -441,16 +455,19 @@ end
 local function preview()
     previewClear()
     if not(config.PreviewEnabled and state.data)then return end
+    local plan=planFor(state.data)
     local model=Instance.new("Model");model.Name="ZeroJJSPreview";state.preview=model;model.Parent=workspace
     local shift=transform()
     state.previewShift=shift
     local total=#state.data.Parts
     local stride=math.max(1,math.ceil(total/1500))
     for i=1,total,stride do
+        if plan.Geometry[i]then
         local r=state.data.Parts[i];local p=Instance.new("Part")
         p.Anchored,p.CanCollide,p.CanTouch,p.CanQuery=true,false,false,false
         p.Transparency,p.Material=math.max(0.65,r.Transparency),Enum.Material.ForceField
         p.Color,p.CFrame,p.Size=color(r.Color),shift*cf(r.CFrame),vec(r.Size);p.Parent=model
+        end
     end
 end
 local function rollback(startIndex)
@@ -478,19 +495,25 @@ local function run(label,fn,isBuild)
     state.busy,state.cancel,state.paused=true,false,false
     Journal.Deactivate();state.acquireMatches=nil;state.settingsOnly=false;state.reusedParts={}
     state.job={Format="ZeroJJSReportV1",Operation=label,PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,StartedAt=os.time(),PausedSeconds=0,Commands=0,Retries=0,AdaptiveDelay=config.Delay,Success=false,OwnedAtStart=#state.created}
-    state.job.AppVersion="0.1.3";Memory.Sample(true)
+    state.job.AppVersion="0.1.4";Memory.Sample(true)
     local started=os.clock()
     task.spawn(function()
         local ok,result=pcall(fn)
         if ok then
             state.job.Success=not(type(result)=="table"and result.Success==false);state.job.Result=result
             if type(result)=="table"and result.Saved then
-                log("Сохранено: "..result.File..(result.Restorable and""or". Есть ограничения восстановления: "..tostring(result.RestoreError)))
+                local note=""
+                if not result.Restorable then
+                    note=result.CanBuildWithSkips and(". Можно построить с пропуском: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей.")or(". Есть ограничения восстановления: "..tostring(result.RestoreError))
+                end
+                log("Сохранено: "..result.File..note)
+            elseif type(result)=="table"and result.Loaded then
+                log("Загружено. К постройке деталей: "..result.Parts..". Пропуск: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей.")
             elseif type(result)=="table"and result.CompletedWithChanges then
                 state.job.Preserved=true;state.job.RequiresReview=true
                 log("Постройка создана. Расхождений при финальной проверке: "..#result.Changes..". Объекты сохранены.")
             elseif type(result)=="table"and result.SettingsExpected then
-                log(label..": завершено. Настроек проверено: "..result.SettingsVerified.." / "..result.SettingsExpected)
+                log(label..": завершено. Настроек проверено: "..result.SettingsVerified.." / "..result.SettingsExpected..(result.Partial and(". Пропущено: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей.")or""))
             else log(label..": завершено")end
         else
             state.job.Error=tostring(result)
@@ -549,6 +572,7 @@ local settingsButton=widget(options,"TextButton","Save Settings",0,262,502,32)
 local optionHint=widget(options,"TextLabel","Normal: 1 / 1 · Rapid: 2 / 16 · Batch: 4 / 48\nОчередь создания / размер групп. NPC.Trig только сохраняется.",0,302,502,64);optionHint.BackgroundTransparency=1;optionHint.TextSize=13
 local memoryLabel=widget(options,"TextLabel","Пауза по памяти, MB (0 — выкл.)",0,378,246,36);memoryLabel.BackgroundTransparency=1
 local memoryBox=widget(options,"TextBox",tostring(config.MaxMemoryMB),256,378,238,36);memoryBox.ClearTextOnFocus=false
+local skipToggle=widget(options,"TextButton","[✓] Пропускать неподдерживаемые детали",0,430,494,40)
 local compareBody=bodies.Compare
 local scanButton=widget(compareBody,"TextButton","Сравнить с сохранением",0,0,246,36)
 local repairButton=widget(compareBody,"TextButton","Восстановить выбранное",256,0,246,36)
@@ -605,12 +629,14 @@ local function auditRender()
 end
 local function auditPlacement()
     local ok,cp=pcall(Journal.Read,state.sourceRaw)
-    if ok then return cf(cp.Transform),{Token=cp.Token,Records=cp.Records}end
+    if ok then return cf(cp.Transform),{Token=cp.Token,Records=cp.Records,SkipUnsupportedParts=cp.SkipUnsupportedParts==true}end
     return state.previewShift or transform(),{}
 end
 local function auditScan(shift,options)
     assert(state.data and state.sourceRaw,"Сначала Load File")
-    Transfer.Validate(state.data)
+    options=options or{}
+    local plan=planFor(state.data,options.SkipUnsupportedParts)
+    options.Geometry,options.Skipped=plan.Geometry,plan.Skipped
     progress("Сопоставление существующих блоков",0,1)
     local scan=Reconcile.Scan(state.data,shift,config.CopyLogicBlocks,candidates(),options)
     state.auditScan,state.auditShift,state.auditOptions,state.auditRaw=scan,shift,options,state.sourceRaw
@@ -625,12 +651,13 @@ local function flag(button,key,label)
     button.Text=(config[key]and"[✓] "or"[ ] ")..label
     connect(button.MouseButton1Click,idle(function()
         config[key]=not config[key];button.Text=(config[key]and"[✓] "or"[ ] ")..label;previewClear()
-        if key=="OriginalPosition"or key=="CopyLogicBlocks"or key=="GroundSnap"then state.auditScan=nil;state.auditSelected={};auditRender()end
+        if key=="OriginalPosition"or key=="CopyLogicBlocks"or key=="GroundSnap"or key=="SkipUnsupportedParts"then state.auditScan=nil;state.auditSelected={};auditRender()end
     end))
 end
 flag(originalPosition,"OriginalPosition","Original Position");flag(saveWorld,"SaveWorldPosition","Save World Position")
 flag(copyLogic,"CopyLogicBlocks","Copy Logic Blocks");flag(previewToggle,"PreviewEnabled","Preview Enabled");flag(rollbackToggle,"RollbackOnError","Rollback On Error")
 flag(groundToggle,"GroundSnap","Ground Snap")
+flag(skipToggle,"SkipUnsupportedParts","Пропускать неподдерживаемые детали")
 modeButton.Text="Build Mode: "..config.Mode;delayBox.Text=tostring(config.Delay)
 rotationBox.Text=tostring(config.Rotation);offsetBox.Text=table.concat(config.Offset,", ")
 connect(settingsButton.MouseButton1Click,idle(function()writefile(configPath,Http:JSONEncode(config));log("Настройки сохранены")end))
@@ -669,12 +696,12 @@ end))
 connect(loadButton.MouseButton1Click,function()run("Загрузка",function()
     local path=filename.Text:match("^%s*(.-)%s*$");assert(path~="","Укажи имя файла")
     local raw=readfile(path)
-    local data=Http:JSONDecode(raw);Transfer.Validate(data)
+    local data=Http:JSONDecode(raw);local plan=planFor(data)
     state.data,state.sourceRaw,state.sourceFile=data,raw,path
     state.auditScan=nil;state.auditSelected={};auditRender()
     if data.ZeroNormalized then config.OriginalPosition=false;originalPosition.Text="[ ] Original Position"end
     preview()
-    return {File=path,Parts=#data.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0}
+    return {Loaded=true,File=path,Parts=plan.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0,Skipped=plan.Skipped,SkippedParts=plan.SkippedParts,SkippedDecals=plan.SkippedDecals}
 end)end)
 connect(listButton.MouseButton1Click,idle(function()
     assert(type(listfiles)=="function","listfiles unavailable")
@@ -688,8 +715,10 @@ connect(saveButton.MouseButton1Click,function()run("Сохранение",functi
     state.releaseCaches()
     local data=snapshot()
     local restorable,restoreError=pcall(Transfer.Validate,data)
-    data.ExporterVersion="0.1.3"
+    local partialOK,partialPlan=pcall(function()local _,plan=Transfer.Validate(data,{SkipUnsupportedParts=true});return plan end)
+    data.ExporterVersion="0.1.4"
     data.RestoreValidation={Pass=restorable,Error=not restorable and tostring(restoreError)or nil}
+    data.PartialRestoreValidation={Pass=partialOK,Skipped=partialOK and partialPlan.Skipped or nil,Error=not partialOK and tostring(partialPlan)or nil}
     local name=saveName.Text:match("^%s*(.-)%s*$")
     if name==""then name="zero_jjs_map_"..os.time().."_"..Http:GenerateGUID(false):sub(1,8)..".autov2"end
     assert(not name:find("[/\\:]"),"Укажи только имя файла без папки")
@@ -701,7 +730,7 @@ connect(saveButton.MouseButton1Click,function()run("Сохранение",functi
     filename.Text=name
     state.data,state.sourceRaw,state.sourceFile=data,raw,name
     log("Сохранён файл: "..name)
-    return {Saved=true,File=name,Parts=#data.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0,Restorable=restorable,RestoreError=not restorable and tostring(restoreError)or nil}
+    return {Saved=true,File=name,Parts=#data.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0,Restorable=restorable,RestoreError=not restorable and tostring(restoreError)or nil,CanBuildWithSkips=config.SkipUnsupportedParts and partialOK,SkippedParts=partialOK and partialPlan.SkippedParts or 0,SkippedDecals=partialOK and partialPlan.SkippedDecals or 0}
 end)end)
 connect(buildButton.MouseButton1Click,function()run("Постройка",function()
     assert(state.data,"Сначала Load File")
@@ -713,16 +742,17 @@ connect(buildButton.MouseButton1Click,function()run("Постройка",functio
     end
     state.job.LoadedMap=stats;state.job.CopyLogicBlocks=config.CopyLogicBlocks
     assert(#state.created==0,"Остались блоки прошлой постройки: сначала Destroy created или перезапуск скрипта")
+    planFor(state.data)
     local shift=state.previewShift or transform();previewClear()
-    Journal.Begin(assert(state.sourceRaw,"Load File again"),state.sourceFile,shift,config.CopyLogicBlocks)
-    return Transfer.Build(state.data,shift,config.CopyLogicBlocks)
+    Journal.Begin(assert(state.sourceRaw,"Load File again"),state.sourceFile,shift,config.CopyLogicBlocks,config.SkipUnsupportedParts)
+    return Transfer.Build(state.data,shift,config.CopyLogicBlocks,{SkipUnsupportedParts=config.SkipUnsupportedParts})
 end,true)end)
 connect(resumeButton.MouseButton1Click,function()run("Продолжение",function()
     assert(state.data and state.sourceRaw,"Сначала Load File")
     assert(not workspace.StreamingEnabled,"Resume требует полной реплики карты: StreamingEnabled включён")
-    Transfer.Validate(state.data)
     local cp=Journal.Read(state.sourceRaw);local shift=cf(cp.Transform)
-    local requests=Reconcile.Requests(state.data,shift,cp.CopyLogicBlocks,false)
+    local plan=planFor(state.data,cp.SkipUnsupportedParts==true)
+    local requests=Reconcile.Requests(state.data,shift,cp.CopyLogicBlocks,false,plan.Geometry)
     progress("Поиск блоков контрольной точки",0,#requests)
     local matched=Reconcile.Match(requests,candidates(),{Token=cp.Token,Records=cp.Records})
     for _,r in ipairs(requests)do
@@ -731,19 +761,20 @@ connect(resumeButton.MouseButton1Click,function()run("Продолжение",fu
     end
     Journal.Activate(cp);state.acquireMatches=matched
     previewClear()
-    local result=Transfer.Build(state.data,shift,cp.CopyLogicBlocks,{Resume=true})
+    local result=Transfer.Build(state.data,shift,cp.CopyLogicBlocks,{Resume=true,SkipUnsupportedParts=cp.SkipUnsupportedParts==true})
     result.Reused=state.job.Reused or 0;return result
 end,true)end)
 connect(settingsOnlyButton.MouseButton1Click,function()run("Только настройки",function()
     assert(state.data and state.data.LogicBlocks,"В файле нет физических logic blocks")
     assert(not workspace.StreamingEnabled,"Only settings требует полной реплики карты: StreamingEnabled включён")
-    Transfer.Validate(state.data)
     local shift,options=auditPlacement();options.OnlyLogic=true
+    planFor(state.data,options.SkipUnsupportedParts)
     local requests=Reconcile.Requests(state.data,shift,true,true)
     local matched=Reconcile.Match(requests,candidates(),options)
     for _,r in ipairs(requests)do assert(matched[r.Key].Status=="Matched","Только настройки: блок "..r.Key.." не найден однозначно. Сначала Compare.")end
     state.acquireMatches,state.settingsOnly=matched,true;previewClear()
-    return Transfer.Build(state.data,shift,true,{SettingsOnly=true})
+    local skip=options.SkipUnsupportedParts;if skip==nil then skip=config.SkipUnsupportedParts end
+    return Transfer.Build(state.data,shift,true,{SettingsOnly=true,SkipUnsupportedParts=skip})
 end)end)
 connect(scanButton.MouseButton1Click,function()run("Сравнение",function()
     assert(state.data,"Сначала Load File")
@@ -785,14 +816,18 @@ connect(UIS.InputChanged,function(input)
     end
 end)
 connect(UIS.InputEnded,function(input)if drag and input.UserInputType==drag.Type then drag=nil end end)
-local folded=false
-connect(title.MouseButton2Click,function()
-    folded=not folded;panel.Size=UDim2.fromOffset(530,folded and 50 or 600)
-    for _,v in ipairs(panel:GetChildren())do if v:IsA("GuiObject")and v~=title and v~=closeButton then
-        if folded then v:SetAttribute("ZeroWasVisible",v.Visible);v.Visible=false
-        else v.Visible=v:GetAttribute("ZeroWasVisible")~=false end
-    end end
-end)
+local minimized=false
+local function setMinimized(value)
+    minimized=value;panel.Visible=not value;restoreButton.Visible=value
+    if value then
+        local camera=workspace.CurrentCamera;local viewport=camera and camera.ViewportSize or Vector2.new(1920,1080)
+        restoreButton.Position=UDim2.fromOffset(math.clamp(panel.Position.X.Offset,0,math.max(0,viewport.X-150)),math.clamp(panel.Position.Y.Offset,0,math.max(0,viewport.Y-42)))
+        drag=nil
+    end
+end
+connect(minimizeButton.MouseButton1Click,function()setMinimized(true)end)
+connect(restoreButton.MouseButton1Click,function()setMinimized(false)end)
+connect(title.MouseButton2Click,function()setMinimized(not minimized)end)
 state.close=function()
     if state.busy then state.cancel=true;state.paused=false;log("Остановка; после завершения нажми закрыть ещё раз");return end
     checkpoint(true);auditClear();previewClear();for _,c in ipairs(state.connections)do c:Disconnect()end
