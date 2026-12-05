@@ -38,13 +38,15 @@ const pack=runtime.slice(runtime.indexOf('local function pack('),runtime.indexOf
 const normalize=runtime.slice(runtime.indexOf('safeNumbers=function('),runtime.indexOf('local function gate('));
 const snapshot=runtime.slice(runtime.indexOf('local function snapshotLogic('),runtime.indexOf('local function previewClear('));
 const save=runtime.slice(runtime.indexOf('connect(saveButton.MouseButton1Click'),runtime.indexOf('connect(buildButton.MouseButton1Click'));
+const load=runtime.slice(runtime.indexOf('connect(loadButton.MouseButton1Click'),runtime.indexOf('connect(listButton.MouseButton1Click'));
+const planFor=runtime.slice(runtime.indexOf('local function planFor('),runtime.indexOf('local function snapshotLogic('));
 const fixture=String.raw`
 local Logic=PROFILE({decode=DECODE,compress=function(s)return "Z:"..s end})
 local Transfer=TRANSFER({materialExists=function()return true end},Logic)
 local state={job={},releaseCaches=function()end}
 local game={PlaceId=9391468976,PlaceVersion=3695}
 local PROFILE={MaxParts=20000}
-local config={CopyLogicBlocks=true,SaveWorldPosition=true}
+local config={CopyLogicBlocks=true,SaveWorldPosition=true,SkipUnsupportedParts=true}
 local workspace={StreamingEnabled=false,FindFirstChild=function()end}
 local task={wait=function()end}
 local function gate()end
@@ -82,7 +84,10 @@ local logicRoot={GetChildren=function()return nodes end}
 `+pack+normalize+snapshot+save+String.raw`
 rawValue=math.huge;trigger()
 assert(result.Saved and not result.Restorable)
+local infFile=result.File
+assert(result.CanBuildWithSkips and result.SkippedSettings==1)
 local decoded=DECODE(files[result.File])
+assert(decoded.PartialRestoreValidation.Pass and #decoded.PartialRestoreValidation.Skipped==1)
 assert(decoded.LogicBlocks.Blocks[114].Attributes.DMG.type=="nonfinite-number")
 assert(decoded.LogicBlocks.Blocks[114].Attributes.DMG.value=="inf")
 assert(state.job.CaptureDiagnostics[1].Block==114 and state.job.CaptureDiagnostics[1].NativeType=="number")
@@ -101,6 +106,18 @@ assert(result.Saved and not result.Restorable)
 assert(DECODE(files[result.File]).LogicBlocks.Blocks[114].Attributes.DMG.value=="-inf")
 rawValue=2;trigger();assert(result.Saved and result.Restorable)
 local count=0;for _ in pairs(files)do count=count+1 end;assert(count==5,"Repeated saves collided")
+local loadButton={MouseButton1Click={}}
+local originalPosition={}
+local function preview()end
+local function auditRender()end
+`+planFor+load+String.raw`
+filename.Text=infFile;trigger()
+assert(result.Loaded and result.SkippedSettings==1 and result.LogicBlocks==114)
+assert(state.data.LogicBlocks.Blocks[114].Attributes.DMG.value=="inf","Load modified original archive")
+assert(state.sourceRaw==files[infFile])
+config.SkipUnsupportedParts=false
+assert(not pcall(trigger),"Strict load accepted an unsupported setting")
+config.SkipUnsupportedParts=true
 -- Infinity is not silently allowed as an asset ID or mesh scale.
 local bad={Format="ZeroPhysicalLogicV1",Source={PlaceId=9391468976,PlaceVersion=3695},Blocks={{Name="Mesh",ClassName="Part",WorldCFrame={0,0,0,1,0,0,0,1,0,0,0,1},Size={1,1,1},Attributes={DMG=Logic.EncodeNumber(math.huge)}}}}
 assert(not pcall(Logic.Validate,bad))
@@ -114,7 +131,7 @@ now=0.3;assert(not budget.Allow()and pauses==1 and job.PeakMemoryMB==5000)
 limit=6000;assert(budget.Allow())
 limit=0;used=10000;now=1;assert(budget.Allow())
 fail=true;now=2;assert(budget.Allow()and job.MemorySensorUnavailable)
-return "PASS: actual Save callback preserves NPC 114 inf/nan/bool; finite restore validation stays strict; JSON/readback and unique filenames; configurable memory pause and unavailable sensor"
+return "PASS: actual Save/Load callbacks preserve NPC 114 inf/nan/bool; partial load succeeds with exact source and skip report; strict load still rejects; JSON/readback and unique filenames; memory guard"
 `;
 const code='local PROFILE=(function()\n'+src('LogicProfile')+'\nend)()\nlocal TRANSFER=(function()\n'+src('Transfer')+'\nend)()\nlocal MEMORY=(function()\n'+src('MemoryBudget')+'\nend)()\n'+fixture;
 let status=laux.luaL_loadstring(L,to_luastring(code));if(status===lua.LUA_OK)status=lua.lua_pcall(L,0,1,0);

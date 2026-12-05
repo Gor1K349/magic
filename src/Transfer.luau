@@ -8,7 +8,7 @@ return function(D,Logic)
     end
     function T.Validate(data,options)
         options=options or{}
-        local plan={Geometry={},Decals={},Skipped={},SkippedParts=0,SkippedDecals=0,Parts=0}
+        local plan={Geometry={},Decals={},Skipped={},SkippedParts=0,SkippedDecals=0,SkippedSettings=0,Parts=0}
         local function skipped(kind,index,reason,record)
             assert(options.SkipUnsupportedParts,reason)
             plan.Skipped[#plan.Skipped+1]={Kind=kind,Index=index,Reason=reason,ClassName=record and record.ClassName,Shape=record and record.Shape,PartIndex=record and record.PartIndex}
@@ -46,7 +46,12 @@ return function(D,Logic)
             if d.Color3 then tuple(d.Color3,3);if not Logic.Equal(d.Color3,{1,1,1})then reason=reason or"Non-default spawn decal color"end end
             if reason then skipped("decal",i,reason,d)else plan.Decals[#plan.Decals+1]=d end
         end
-        if data.LogicBlocks then Logic.Validate(data.LogicBlocks)end
+        if data.LogicBlocks then
+            local notes,bundle,settings=Logic.Validate(data.LogicBlocks,{SkipUnsupportedSettings=options.SkipUnsupportedParts})
+            plan.LogicBundle,plan.CapturedOnly=bundle,notes
+            plan.SkippedSettings=#settings
+            for _,entry in ipairs(settings)do plan.Skipped[#plan.Skipped+1]=entry end
+        end
         return true,plan
     end
     local function groups(list,key)
@@ -101,7 +106,7 @@ return function(D,Logic)
         options=options or{}
         local _,preflight=T.Validate(data,options)
         if D.preflight then D.preflight(preflight)end
-        local bundle=copyLogic and data.LogicBlocks or nil
+        local bundle=copyLogic and preflight.LogicBundle or nil
         -- Validate/encode every Dict before the first Create.
         local plans={}
         if bundle then for i,b in ipairs(bundle.Blocks)do D.gate();plans[i]=Logic.Plan(b,transform)end end
@@ -253,7 +258,7 @@ return function(D,Logic)
             end
         end
         D.progress("Финальная проверка свойств",#entries+#logicParts,#entries+#logicParts)
-        return {Parts=#geometry,LogicBlocks=#logicParts,SettingsVerified=settingsApplied,SettingsExpected=settingsTotal,CapturedOnly=bundle and Logic.Validate(bundle)or{},Success=#changes==0,CompletedWithChanges=#changes>0,Changes=changes,Skipped=preflight.Skipped,SkippedParts=preflight.SkippedParts,SkippedDecals=preflight.SkippedDecals,Partial=preflight.SkippedParts+preflight.SkippedDecals>0}
+        return {Parts=#geometry,LogicBlocks=#logicParts,SettingsVerified=settingsApplied,SettingsExpected=settingsTotal,CapturedOnly=bundle and preflight.CapturedOnly or{},Success=#changes==0,CompletedWithChanges=#changes>0,Changes=changes,Skipped=preflight.Skipped,SkippedParts=preflight.SkippedParts,SkippedDecals=preflight.SkippedDecals,SkippedSettings=preflight.SkippedSettings,Partial=preflight.SkippedParts+preflight.SkippedDecals+preflight.SkippedSettings>0}
     end
     return T
 end

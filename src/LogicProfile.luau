@@ -77,51 +77,90 @@ return function(D)
         return true
     end
     E.Equal=same
-    function E.Validate(bundle)
+    local function copy(t)
+        local result={};for k,v in pairs(t)do result[k]=v end;return result
+    end
+    local function validateAttribute(b,k,v,label)
+        assert(map[b.Name][k],label..": unknown attribute "..k)
+        if k=="Dict" then
+            assert(type(v)=="string" and type(D.decode(v))=="table",label..": invalid Dict JSON")
+        elseif k=="Des" then
+            assert(type(v)=="table" and v.type=="CFrame",label..": invalid destination")
+            vector(v.values,12)
+        elseif k=="Boost" then
+            assert(type(v)=="table" and v.type=="Vector3",label..": invalid boost")
+            vector(v.values,3)
+        elseif string.sub(k,1,4)=="Flip" then
+            assert(type(v)=="boolean",label..": invalid boolean")
+        else
+            scalar(v,label.."."..k,true)
+        end
+    end
+    function E.Validate(bundle,options)
+        options=options or{}
+        local partial=options.SkipUnsupportedSettings==true
         assert(type(bundle)=="table" and bundle.Format==PROFILE.Format,"No physical logic bundle")
         assert(bundle.Source and bundle.Source.PlaceId==PROFILE.PlaceId,"Wrong source place")
         assert(bundle.Source.PlaceVersion==PROFILE.PlaceVersion,"Source game build differs")
         assert(type(bundle.Blocks)=="table" and #bundle.Blocks<=10000,"Invalid logic count")
-        local notes={}
+        local notes,skipped={},{ }
+        local effective=partial and copy(bundle)or bundle
+        if partial then effective.Blocks={}end
         for i,b in ipairs(bundle.Blocks) do
+            assert(type(b)=="table","Invalid logic record "..i)
             local label="Block "..i.." ("..tostring(b.Name)..")"
             assert(map[b.Name],label..": no measured editor mapping")
             assert(b.ClassName=="Part",label..": unsupported root class")
             vector(b.WorldCFrame,12); vector(b.Size,3)
             for _,v in ipairs(b.Size) do assert(v>0,label..": non-positive size") end
             assert(type(b.Attributes)=="table",label..": missing attributes")
+            local clean=partial and copy(b)or b
+            if partial then clean.Attributes=copy(b.Attributes);effective.Blocks[i]=clean end
+            local function omit(attribute,value,reason)
+                skipped[#skipped+1]={Kind="logic-setting",Index=i,Name=b.Name,Attribute=attribute,Value=value,Reason=tostring(reason)}
+            end
+            local function setting(attribute,value,validate)
+                if not partial then validate();return true end
+                local ok,reason=pcall(validate)
+                if not ok then omit(attribute,value,reason)end
+                return ok
+            end
             for k,v in pairs(b.Attributes) do
                 if common[k] then
                     assert(type(v)=="string",label..": channel must remain a string")
                 elseif capturedOnly[b.Name] and capturedOnly[b.Name][k] then
                     notes[#notes+1]={Block=i,Name=b.Name,Attribute=k,Reason="Captured; no editor setter observed"}
                 else
-                    assert(map[b.Name][k],label..": unknown attribute "..k)
-                    if k=="Dict" then
-                        assert(type(v)=="string" and type(D.decode(v))=="table",label..": invalid Dict JSON")
-                    elseif k=="Des" then
-                        assert(type(v)=="table" and v.type=="CFrame",label..": invalid destination")
-                        vector(v.values,12)
-                    elseif k=="Boost" then
-                        assert(type(v)=="table" and v.type=="Vector3",label..": invalid boost")
-                        vector(v.values,3)
-                    elseif string.sub(k,1,4)=="Flip" then
-                        assert(type(v)=="boolean",label..": invalid boolean")
-                    else
-                        scalar(v,label.."."..k,true)
-                    end
+                    if not setting(k,v,function()validateAttribute(b,k,v,label)end)then clean.Attributes[k]=nil end
                 end
             end
-            if b.Name=="Sound" then
-                assert(type(b.Sound)=="table" and type(b.Sound.SoundId)=="string",label..": missing child sound settings")
-                scalar(b.Sound.Volume,label..".Sound.Volume",false)
-                scalar(b.Sound.RollOffMaxDistance,label..".Sound.RollOffMaxDistance",false)
-                assert(type(b.Sound.Looped)=="boolean",label..": invalid sound loop flag")
+            if partial and b.Name=="Moveset"and b.Attributes.MoveName~=nil and clean.Attributes.MoveName==nil and clean.Attributes.Dict~=nil then
+                omit("Dict",b.Attributes.Dict,"MoveName was skipped; dependent Dict was not applied")
+                clean.Attributes.Dict=nil
             end
-            if b.Destination then vector(b.Destination,12) end
-            if b.Color then vector(b.Color,3) end
+            if b.Name=="Sound" then
+                assert(type(b.Sound)=="table",label..": missing child sound settings")
+                if partial then clean.Sound=copy(b.Sound)end
+                for _,key in ipairs({"SoundId","Volume","RollOffMaxDistance","Looped"})do
+                    local v=b.Sound[key]
+                    if not setting("Sound."..key,v,function()
+                        if key=="SoundId"then assert(type(v)=="string",label..": invalid sound ID")
+                        elseif key=="Looped"then assert(type(v)=="boolean",label..": invalid sound loop flag")
+                        else scalar(v,label..".Sound."..key,false)end
+                    end)then clean.Sound[key]=nil end
+                end
+            end
+            if b.Destination and not setting("Destination",b.Destination,function()vector(b.Destination,12)end)then clean.Destination=nil end
+            if b.Color and not setting("Color",b.Color,function()vector(b.Color,3)end)then clean.Color=nil end
         end
-        return notes
+        if partial then
+            local required={}
+            for _,reference in ipairs(bundle.References or{})do required[reference.TargetSourceId]=true end
+            for i,b in ipairs(bundle.Blocks)do
+                assert(not(required[b.SourceId]and b.Attributes.MoveNameFt~=nil and effective.Blocks[i].Attributes.MoveNameFt==nil),"Block "..i..": cannot skip name required by a CustomChar reference")
+            end
+        end
+        return notes,effective,skipped
     end
     local order={"MoveName","MoveNameFt","IMG","Mesh","Acc","Shirt","Pants","CD","Time","DMG","Key","ToolTip","OutfitDelay","Boost","Flip","Flip2","Flip3","Des","Dict"}
     function E.Plan(b,transform,prepare)
@@ -143,9 +182,11 @@ return function(D)
         if b.Sound then
             for _,p in ipairs({{"SoundId","SoundId"},{"Volume","SoundVol"},{"RollOffMaxDistance","SoundRange"},{"Looped","SoundLoop"}}) do
                 local v=b.Sound[p[1]]
+                if v~=nil then
                 if p[1]=="SoundId" then v=string.gsub(v,"^rbxassetid://","") end
                 if type(v)=="number"or special(v)then v=E.NumericText(v)end
                 commands[#commands+1]={Command=p[2],Value=v,SoundProperty=p[1],Expected=b.Sound[p[1]]}
+                end
             end
         end
         return commands

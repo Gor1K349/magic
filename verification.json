@@ -1,5 +1,5 @@
 {
-  "Version": "0.1.4",
+  "Version": "0.1.5",
   "Success": true,
   "Geometry": 528,
   "LogicBlocks": 1011,
@@ -24,7 +24,7 @@
   "Compilation": "Fengari 0.1.4 / Lua 5.3",
   "Environment": "Modeled server; not Roblox",
   "TargetExecutionVerified": false,
-  "ScriptSHA256": "ed8cbbbb350557e37f74eb638a530c000bcd17f98ddd5c558b263b7cd1c6fafa",
+  "ScriptSHA256": "467b9f25c39a85aacb7b3bba15e4d74275e0738827f08ecb21474344d5573399",
   "CaptureUnusualDMGPreserved": true,
   "NonfiniteNumbersTaggedJSON": true,
   "UnsupportedRestoreRejectedBeforeCreate": true,
@@ -41,5 +41,13 @@
   "PartialAuditNoWrites": true,
   "CheckpointPreservesSkipPolicy": true,
   "MalformedDataStillRejectedBeforeCreate": true,
-  "MinimizeRestoreController": true
+  "MinimizeRestoreController": true,
+  "Dummy32InfinityRegression": true,
+  "UnsupportedLogicSettingsSkipped": 6,
+  "ActualSaveLoadCallbacks": true,
+  "PartialLoadWithUnsupportedSettings": true,
+  "SettingsOnlyPreservesSkippedValue": true,
+  "FilteredLogicAudit": true,
+  "MovesetDictDependencyPreserved": true,
+  "MandatoryCustomCharNameGuard": true
 }

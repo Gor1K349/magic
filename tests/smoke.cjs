@@ -284,6 +284,60 @@ DATA.LogicBlocks.Blocks[1].Name="UnknownLogic"
 assert(not pcall(T.Build,DATA,transform,true,{SkipUnsupportedParts=true}))
 assert(#parts+#logic==createdBefore,"Unsupported logic was partially connected")
 DATA=DECODE(originalData);D.createMany=createMany;D.preflight=nil
+-- Regression: the reported Dummy 32 DMG=inf must load and build in partial mode.
+local regression={UseWorldCoordinates=true,Parts={DATA.Parts[1]},Decals={},LogicBlocks={Format="ZeroPhysicalLogicV1",Source={PlaceId=9391468976,PlaceVersion=3695},Blocks={},References={}}}
+for i=1,32 do
+    local pose={i*1000,0,0,1,0,0,0,1,0,0,0,1}
+    regression.LogicBlocks.Blocks[i]={SourceId=i,Name="Not",ClassName="Part",WorldCFrame=pose,Size={1,1,1},Attributes={I="001",O="002"}}
+end
+local blocks=regression.LogicBlocks.Blocks
+blocks[32].Name="Dummy";blocks[32].Attributes.DMG={type="nonfinite-number",value="inf"};blocks[32].Attributes.Shirt=321;blocks[32].Attributes.MoveNameFt="kept";blocks[32].Attributes.Flip=true
+blocks[31].Name="NPC";blocks[31].Attributes.DMG={type="nonfinite-number",value="-inf"}
+blocks[30].Attributes.FutureSetting="captured"
+blocks[29].Name="Sound";blocks[29].Sound={SoundId="rbxassetid://123",Volume={type="nonfinite-number",value="nan"},RollOffMaxDistance=10,Looped=false}
+blocks[28].Name="Moveset";blocks[28].Attributes.MoveName=false;blocks[28].Attributes.Dict="{}";blocks[28].Attributes.CD=3
+local rawRegression=ENCODE(regression)
+assert(not pcall(T.Validate,regression))
+local _,prepared=T.Validate(regression,{SkipUnsupportedParts=true})
+assert(prepared.SkippedSettings==6 and prepared.SkippedParts==0)
+assert(prepared.LogicBundle.Blocks[32].Attributes.DMG==nil and blocks[32].Attributes.DMG.value=="inf")
+local skippedDummy=false
+for _,entry in ipairs(prepared.Skipped)do if entry.Index==32 then assert(entry.Attribute=="DMG"and entry.Value.value=="inf");skippedDummy=true end end
+assert(skippedDummy)
+parts={};logic={}
+local applyNormal=D.apply
+D.apply=function(label,args,verify)
+    assert(not(args[1]=="LogicProp"and args[3]=="Damage"),"Unsupported health reached native setter")
+    return applyNormal(label,args,verify)
+end
+local repaired=T.Build(regression,transform,true,{SkipUnsupportedParts=true})
+assert(repaired.Success and repaired.Partial and repaired.SkippedSettings==6 and #logic==32)
+assert(logic[32].Name=="Dummy"and logic[32].Attributes.Shirt==321 and logic[32].Attributes.MoveNameFt=="kept"and logic[32].Attributes.Flip==true)
+assert(logic[32].Attributes.I=="001"and logic[32].Attributes.O=="002"and logic[32].Attributes.DMG==nil)
+assert(logic[29].Sound.RollOffMaxDistance==10 and logic[29].Sound.Looped==false and logic[29].Sound.Volume==nil)
+assert(ENCODE(regression)==rawRegression,"Partial logic validation rewrote source values")
+local rparts,rlogic=parts,logic
+logic[32].Attributes.DMG=42
+D.acquire=function(requests)local result={};for i,r in ipairs(requests)do result[i]=assert((r.Kind=="geometry"and rparts or rlogic)[r.SourceIndex])end;return result end
+D.apply=function(label,args,verify)assert(args[1]~="Move");return applyNormal(label,args,verify)end
+local settings=T.Build(regression,transform,true,{SettingsOnly=true,SkipUnsupportedParts=true})
+assert(settings.Success and settings.SkippedSettings==6 and logic[32].Attributes.DMG==42)
+D.apply=applyNormal;D.acquire=nil
+local selectedCandidates={}
+for _,p in ipairs(parts)do selectedCandidates[#selectedCandidates+1]={Part=p,Kind="geometry",Name=p.Name,ClassName=p.ClassName}end
+for _,p in ipairs(logic)do selectedCandidates[#selectedCandidates+1]={Part=p,Kind="logic",Name=p.Name,ClassName=p.ClassName}end
+local readOnlyBefore=commands
+local selective=reconciler.Scan(regression,transform,true,selectedCandidates,{Geometry=prepared.Geometry,LogicBundle=prepared.LogicBundle,Skipped=prepared.Skipped})
+assert(selective.Counts.Matched==33 and selective.Counts.Differences==0 and commands==readOnlyBefore)
+assert(#reconciler.Report(selective).Skipped==6 and selective.Matches["l:32"].Part==logic[32])
+blocks[32].Attributes.MoveNameFt=false;regression.LogicBlocks.References={{Name="kept",TargetSourceId=32}}
+assert(not pcall(T.Validate,regression,{SkipUnsupportedParts=true}),"Skipped mandatory registry name left an invalid CustomChar link")
+blocks[32].Attributes.MoveNameFt="kept";regression.LogicBlocks.References={}
+blocks[32].Attributes.I=true
+assert(not pcall(T.Validate,regression,{SkipUnsupportedParts=true}),"Malformed channels were silently dropped")
+blocks[32].Attributes.I="001";blocks[32].Size[1]=0
+assert(not pcall(T.Validate,regression,{SkipUnsupportedParts=true}),"Invalid root size was silently accepted")
+D.apply=applyNormal
 -- Queue tests: bounded window, identical-position serialization, late/missing ack.
 local clock,listener,pending,owned,sends,windowMax=0,nil,{},{},0,0
 local disconnected,unacked=0,nil
@@ -324,7 +378,7 @@ assert(not pcall(queue,requests));assert(sends==0 and disconnected==4)
 cancelled=false;pending={};owned={};sends=0
 QD.owned=function(p)owned[#owned+1]=p;if #owned==3 then cancelled=true end end
 assert(not pcall(queue,unique));assert(#owned==4 and sends==4 and disconnected==5)
-return ENCODE({Success=true,Geometry=EXPECT.Parts,LogicBlocks=EXPECT.LogicBlocks,DictionaryByteExact=EXPECT.Dicts,BatchPropertyCommands=batchCommands,NormalPropertyCommands=normalCommands,QueueWindowMax=windowMax,CoincidentCreations="serialized",CreateRetryCount=0,RejectionPreflight=true,QueueCancellationCleanup=true,PartialBuildSkips=3,PartialDecalSkips=2,StableSourceIndices=true,PartialResumeOnlyMissing=true,PartialAuditNoWrites=true,Environment="Fengari Lua 5.3 with modeled server; not Roblox"})
+return ENCODE({Success=true,Geometry=EXPECT.Parts,LogicBlocks=EXPECT.LogicBlocks,DictionaryByteExact=EXPECT.Dicts,BatchPropertyCommands=batchCommands,NormalPropertyCommands=normalCommands,QueueWindowMax=windowMax,CoincidentCreations="serialized",CreateRetryCount=0,RejectionPreflight=true,QueueCancellationCleanup=true,PartialBuildSkips=3,PartialDecalSkips=2,StableSourceIndices=true,PartialResumeOnlyMissing=true,PartialAuditNoWrites=true,Dummy32InfinityRegression=true,UnsupportedLogicSettingsSkipped=6,SettingsOnlyPreservesSkippedValue=true,FilteredLogicAudit=true,Environment="Fengari Lua 5.3 with modeled server; not Roblox"})
 `;
 const code=`local PROFILE=(function()\n${src('LogicProfile')}\nend)()\nlocal QUEUE=(function()\n${src('CreateQueue')}\nend)()\nlocal TRANSFER=(function()\n${src('Transfer')}\nend)()\nlocal RECONCILE=(function()\n${src('Reconcile')}\nend)()\n${fixture}`;
 

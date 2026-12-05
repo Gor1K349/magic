@@ -1,4 +1,4 @@
--- zero JJS Builder 0.1.4 | generated from src/ | JJS place 9391468976/3695
+-- zero JJS Builder 0.1.5 | generated from src/ | JJS place 9391468976/3695
 local makeLogicProfile=(function()
 -- zero physical-logic engine 0.1.0; contracts from JJS place 9391468976/3695.
 -- Dependency injection keeps the importer testable without executing the game.
@@ -79,51 +79,90 @@ return function(D)
         return true
     end
     E.Equal=same
-    function E.Validate(bundle)
+    local function copy(t)
+        local result={};for k,v in pairs(t)do result[k]=v end;return result
+    end
+    local function validateAttribute(b,k,v,label)
+        assert(map[b.Name][k],label..": unknown attribute "..k)
+        if k=="Dict" then
+            assert(type(v)=="string" and type(D.decode(v))=="table",label..": invalid Dict JSON")
+        elseif k=="Des" then
+            assert(type(v)=="table" and v.type=="CFrame",label..": invalid destination")
+            vector(v.values,12)
+        elseif k=="Boost" then
+            assert(type(v)=="table" and v.type=="Vector3",label..": invalid boost")
+            vector(v.values,3)
+        elseif string.sub(k,1,4)=="Flip" then
+            assert(type(v)=="boolean",label..": invalid boolean")
+        else
+            scalar(v,label.."."..k,true)
+        end
+    end
+    function E.Validate(bundle,options)
+        options=options or{}
+        local partial=options.SkipUnsupportedSettings==true
         assert(type(bundle)=="table" and bundle.Format==PROFILE.Format,"No physical logic bundle")
         assert(bundle.Source and bundle.Source.PlaceId==PROFILE.PlaceId,"Wrong source place")
         assert(bundle.Source.PlaceVersion==PROFILE.PlaceVersion,"Source game build differs")
         assert(type(bundle.Blocks)=="table" and #bundle.Blocks<=10000,"Invalid logic count")
-        local notes={}
+        local notes,skipped={},{ }
+        local effective=partial and copy(bundle)or bundle
+        if partial then effective.Blocks={}end
         for i,b in ipairs(bundle.Blocks) do
+            assert(type(b)=="table","Invalid logic record "..i)
             local label="Block "..i.." ("..tostring(b.Name)..")"
             assert(map[b.Name],label..": no measured editor mapping")
             assert(b.ClassName=="Part",label..": unsupported root class")
             vector(b.WorldCFrame,12); vector(b.Size,3)
             for _,v in ipairs(b.Size) do assert(v>0,label..": non-positive size") end
             assert(type(b.Attributes)=="table",label..": missing attributes")
+            local clean=partial and copy(b)or b
+            if partial then clean.Attributes=copy(b.Attributes);effective.Blocks[i]=clean end
+            local function omit(attribute,value,reason)
+                skipped[#skipped+1]={Kind="logic-setting",Index=i,Name=b.Name,Attribute=attribute,Value=value,Reason=tostring(reason)}
+            end
+            local function setting(attribute,value,validate)
+                if not partial then validate();return true end
+                local ok,reason=pcall(validate)
+                if not ok then omit(attribute,value,reason)end
+                return ok
+            end
             for k,v in pairs(b.Attributes) do
                 if common[k] then
                     assert(type(v)=="string",label..": channel must remain a string")
                 elseif capturedOnly[b.Name] and capturedOnly[b.Name][k] then
                     notes[#notes+1]={Block=i,Name=b.Name,Attribute=k,Reason="Captured; no editor setter observed"}
                 else
-                    assert(map[b.Name][k],label..": unknown attribute "..k)
-                    if k=="Dict" then
-                        assert(type(v)=="string" and type(D.decode(v))=="table",label..": invalid Dict JSON")
-                    elseif k=="Des" then
-                        assert(type(v)=="table" and v.type=="CFrame",label..": invalid destination")
-                        vector(v.values,12)
-                    elseif k=="Boost" then
-                        assert(type(v)=="table" and v.type=="Vector3",label..": invalid boost")
-                        vector(v.values,3)
-                    elseif string.sub(k,1,4)=="Flip" then
-                        assert(type(v)=="boolean",label..": invalid boolean")
-                    else
-                        scalar(v,label.."."..k,true)
-                    end
+                    if not setting(k,v,function()validateAttribute(b,k,v,label)end)then clean.Attributes[k]=nil end
                 end
             end
-            if b.Name=="Sound" then
-                assert(type(b.Sound)=="table" and type(b.Sound.SoundId)=="string",label..": missing child sound settings")
-                scalar(b.Sound.Volume,label..".Sound.Volume",false)
-                scalar(b.Sound.RollOffMaxDistance,label..".Sound.RollOffMaxDistance",false)
-                assert(type(b.Sound.Looped)=="boolean",label..": invalid sound loop flag")
+            if partial and b.Name=="Moveset"and b.Attributes.MoveName~=nil and clean.Attributes.MoveName==nil and clean.Attributes.Dict~=nil then
+                omit("Dict",b.Attributes.Dict,"MoveName was skipped; dependent Dict was not applied")
+                clean.Attributes.Dict=nil
             end
-            if b.Destination then vector(b.Destination,12) end
-            if b.Color then vector(b.Color,3) end
+            if b.Name=="Sound" then
+                assert(type(b.Sound)=="table",label..": missing child sound settings")
+                if partial then clean.Sound=copy(b.Sound)end
+                for _,key in ipairs({"SoundId","Volume","RollOffMaxDistance","Looped"})do
+                    local v=b.Sound[key]
+                    if not setting("Sound."..key,v,function()
+                        if key=="SoundId"then assert(type(v)=="string",label..": invalid sound ID")
+                        elseif key=="Looped"then assert(type(v)=="boolean",label..": invalid sound loop flag")
+                        else scalar(v,label..".Sound."..key,false)end
+                    end)then clean.Sound[key]=nil end
+                end
+            end
+            if b.Destination and not setting("Destination",b.Destination,function()vector(b.Destination,12)end)then clean.Destination=nil end
+            if b.Color and not setting("Color",b.Color,function()vector(b.Color,3)end)then clean.Color=nil end
         end
-        return notes
+        if partial then
+            local required={}
+            for _,reference in ipairs(bundle.References or{})do required[reference.TargetSourceId]=true end
+            for i,b in ipairs(bundle.Blocks)do
+                assert(not(required[b.SourceId]and b.Attributes.MoveNameFt~=nil and effective.Blocks[i].Attributes.MoveNameFt==nil),"Block "..i..": cannot skip name required by a CustomChar reference")
+            end
+        end
+        return notes,effective,skipped
     end
     local order={"MoveName","MoveNameFt","IMG","Mesh","Acc","Shirt","Pants","CD","Time","DMG","Key","ToolTip","OutfitDelay","Boost","Flip","Flip2","Flip3","Des","Dict"}
     function E.Plan(b,transform,prepare)
@@ -145,9 +184,11 @@ return function(D)
         if b.Sound then
             for _,p in ipairs({{"SoundId","SoundId"},{"Volume","SoundVol"},{"RollOffMaxDistance","SoundRange"},{"Looped","SoundLoop"}}) do
                 local v=b.Sound[p[1]]
+                if v~=nil then
                 if p[1]=="SoundId" then v=string.gsub(v,"^rbxassetid://","") end
                 if type(v)=="number"or special(v)then v=E.NumericText(v)end
                 commands[#commands+1]={Command=p[2],Value=v,SoundProperty=p[1],Expected=b.Sound[p[1]]}
+                end
             end
         end
         return commands
@@ -341,13 +382,14 @@ local makeReconcile=(function()
 -- Read-only matching and difference planning. No Create/Delete command lives here.
 return function(D,Logic)
     local R={}
-    function R.Requests(data,shift,copyLogic,onlyLogic,geometry)
+    function R.Requests(data,shift,copyLogic,onlyLogic,geometry,logicBundle)
         local requests={}
         if not onlyLogic then
             for i,p in ipairs(data.Parts)do if not geometry or geometry[i]then requests[#requests+1]={Key="g:"..i,Kind="geometry",Index=i,Name=p.ClassName=="SpawnLocation"and"Spawn"or"Part",ClassName=p.ClassName,CFrame=shift*D.cf(p.CFrame),Size=p.Size,Record=p}end end
         end
-        if copyLogic and data.LogicBlocks then
-            for i,p in ipairs(data.LogicBlocks.Blocks)do requests[#requests+1]={Key="l:"..i,Kind="logic",Index=i,Name=p.Name,ClassName=p.ClassName,CFrame=shift*D.cf(p.WorldCFrame),Size=p.Size,Record=p}end
+        local bundle=logicBundle or data.LogicBlocks
+        if copyLogic and bundle then
+            for i,p in ipairs(bundle.Blocks)do requests[#requests+1]={Key="l:"..i,Kind="logic",Index=i,Name=p.Name,ClassName=p.ClassName,CFrame=shift*D.cf(p.WorldCFrame),Size=p.Size,Record=p}end
         end
         return requests
     end
@@ -420,7 +462,7 @@ return function(D,Logic)
     end
     function R.Scan(data,shift,copyLogic,candidates,options)
         options=options or{}
-        local requests=R.Requests(data,shift,copyLogic,options.OnlyLogic,options.Geometry)
+        local requests=R.Requests(data,shift,copyLogic,options.OnlyLogic,options.Geometry,options.LogicBundle)
         local matches=R.Match(requests,candidates,options)
         local scan={Matches=matches,Rows={},Counts={Matched=0,Missing=0,Ambiguous=0,Unresolved=0,Differences=0},Shift=shift,Skipped=options.Skipped or{}}
         local function row(m,op,expected,actual,args,check,prepare)
@@ -529,7 +571,7 @@ return function(D,Logic)
     end
     function T.Validate(data,options)
         options=options or{}
-        local plan={Geometry={},Decals={},Skipped={},SkippedParts=0,SkippedDecals=0,Parts=0}
+        local plan={Geometry={},Decals={},Skipped={},SkippedParts=0,SkippedDecals=0,SkippedSettings=0,Parts=0}
         local function skipped(kind,index,reason,record)
             assert(options.SkipUnsupportedParts,reason)
             plan.Skipped[#plan.Skipped+1]={Kind=kind,Index=index,Reason=reason,ClassName=record and record.ClassName,Shape=record and record.Shape,PartIndex=record and record.PartIndex}
@@ -567,7 +609,12 @@ return function(D,Logic)
             if d.Color3 then tuple(d.Color3,3);if not Logic.Equal(d.Color3,{1,1,1})then reason=reason or"Non-default spawn decal color"end end
             if reason then skipped("decal",i,reason,d)else plan.Decals[#plan.Decals+1]=d end
         end
-        if data.LogicBlocks then Logic.Validate(data.LogicBlocks)end
+        if data.LogicBlocks then
+            local notes,bundle,settings=Logic.Validate(data.LogicBlocks,{SkipUnsupportedSettings=options.SkipUnsupportedParts})
+            plan.LogicBundle,plan.CapturedOnly=bundle,notes
+            plan.SkippedSettings=#settings
+            for _,entry in ipairs(settings)do plan.Skipped[#plan.Skipped+1]=entry end
+        end
         return true,plan
     end
     local function groups(list,key)
@@ -622,7 +669,7 @@ return function(D,Logic)
         options=options or{}
         local _,preflight=T.Validate(data,options)
         if D.preflight then D.preflight(preflight)end
-        local bundle=copyLogic and data.LogicBlocks or nil
+        local bundle=copyLogic and preflight.LogicBundle or nil
         -- Validate/encode every Dict before the first Create.
         local plans={}
         if bundle then for i,b in ipairs(bundle.Blocks)do D.gate();plans[i]=Logic.Plan(b,transform)end end
@@ -774,14 +821,14 @@ return function(D,Logic)
             end
         end
         D.progress("Финальная проверка свойств",#entries+#logicParts,#entries+#logicParts)
-        return {Parts=#geometry,LogicBlocks=#logicParts,SettingsVerified=settingsApplied,SettingsExpected=settingsTotal,CapturedOnly=bundle and Logic.Validate(bundle)or{},Success=#changes==0,CompletedWithChanges=#changes>0,Changes=changes,Skipped=preflight.Skipped,SkippedParts=preflight.SkippedParts,SkippedDecals=preflight.SkippedDecals,Partial=preflight.SkippedParts+preflight.SkippedDecals>0}
+        return {Parts=#geometry,LogicBlocks=#logicParts,SettingsVerified=settingsApplied,SettingsExpected=settingsTotal,CapturedOnly=bundle and preflight.CapturedOnly or{},Success=#changes==0,CompletedWithChanges=#changes>0,Changes=changes,Skipped=preflight.Skipped,SkippedParts=preflight.SkippedParts,SkippedDecals=preflight.SkippedDecals,SkippedSettings=preflight.SkippedSettings,Partial=preflight.SkippedParts+preflight.SkippedDecals+preflight.SkippedSettings>0}
     end
     return T
 end
 
 
 end)()
--- zero JJS Builder 0.1.4; standalone, no upstream AutoBuilder code or UI library.
+-- zero JJS Builder 0.1.5; standalone, no upstream AutoBuilder code or UI library.
 local PROFILE={PlaceId=9391468976,PlaceVersion=3695,Timeout=8,RetryCount=2,MaxParts=20000}
 local MODES={Normal={Delay=0.08,Window=1,Batch=1},Rapid={Delay=0.04,Window=2,Batch=16},Batch={Delay=0.03,Window=4,Batch=48}}
 assert(game.PlaceId==PROFILE.PlaceId,"zero: открой Jujutsu Shenanigans")
@@ -843,7 +890,7 @@ local function widget(parent,class,text,x,y,w,h)
     v.Text,v.TextWrapped,v.Parent=text,true,parent
     return v
 end
-local title=widget(panel,"TextButton","zero | JJS Builder 0.1.4",14,10,406,34)
+local title=widget(panel,"TextButton","zero | JJS Builder 0.1.5",14,10,406,34)
 title.BackgroundTransparency=1
 local minimizeButton=widget(panel,"TextButton","—",436,10,36,34)
 local closeButton=widget(panel,"TextButton","×",478,10,36,34)
@@ -1130,7 +1177,8 @@ local Transfer=makeTransfer({
     materialExists=function(name)return Enum.Material[name]~=nil end,
     preflight=function(plan)
         state.job.Skipped,state.job.SkippedParts,state.job.SkippedDecals=plan.Skipped,plan.SkippedParts,plan.SkippedDecals
-        progress("Проверка: пропуск деталей "..plan.SkippedParts..", декалей "..plan.SkippedDecals,0,plan.Parts)
+        state.job.SkippedSettings=plan.SkippedSettings
+        progress("Пропуск: "..plan.SkippedParts.." деталей, "..plan.SkippedDecals.." декалей, "..plan.SkippedSettings.." настроек",0,plan.Parts)
     end,
     poseMatches=poseMatches,logicMatches=logicMatches,verifyReferences=references,
     isBreakable=function(p)return p:IsDescendantOf(destructRoot)end,
@@ -1278,7 +1326,7 @@ local function run(label,fn,isBuild)
     state.busy,state.cancel,state.paused=true,false,false
     Journal.Deactivate();state.acquireMatches=nil;state.settingsOnly=false;state.reusedParts={}
     state.job={Format="ZeroJJSReportV1",Operation=label,PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,StartedAt=os.time(),PausedSeconds=0,Commands=0,Retries=0,AdaptiveDelay=config.Delay,Success=false,OwnedAtStart=#state.created}
-    state.job.AppVersion="0.1.4";Memory.Sample(true)
+    state.job.AppVersion="0.1.5";Memory.Sample(true)
     local started=os.clock()
     task.spawn(function()
         local ok,result=pcall(fn)
@@ -1287,16 +1335,16 @@ local function run(label,fn,isBuild)
             if type(result)=="table"and result.Saved then
                 local note=""
                 if not result.Restorable then
-                    note=result.CanBuildWithSkips and(". Можно построить с пропуском: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей.")or(". Есть ограничения восстановления: "..tostring(result.RestoreError))
+                    note=result.CanBuildWithSkips and(". Можно построить с пропуском: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей, "..result.SkippedSettings.." настроек.")or(". Есть ограничения восстановления: "..tostring(result.RestoreError))
                 end
                 log("Сохранено: "..result.File..note)
             elseif type(result)=="table"and result.Loaded then
-                log("Загружено. К постройке деталей: "..result.Parts..". Пропуск: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей.")
+                log("Загружено. К постройке деталей: "..result.Parts..". Пропуск: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей, "..result.SkippedSettings.." настроек.")
             elseif type(result)=="table"and result.CompletedWithChanges then
                 state.job.Preserved=true;state.job.RequiresReview=true
-                log("Постройка создана. Расхождений при финальной проверке: "..#result.Changes..". Объекты сохранены.")
+                log("Постройка создана. Расхождений при финальной проверке: "..#result.Changes..". Объекты сохранены."..(result.Partial and(" Пропущено настроек: "..result.SkippedSettings..".")or""))
             elseif type(result)=="table"and result.SettingsExpected then
-                log(label..": завершено. Настроек проверено: "..result.SettingsVerified.." / "..result.SettingsExpected..(result.Partial and(". Пропущено: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей.")or""))
+                log(label..": завершено. Настроек проверено: "..result.SettingsVerified.." / "..result.SettingsExpected..(result.Partial and(". Пропущено: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей, "..result.SkippedSettings.." настроек.")or""))
             else log(label..": завершено")end
         else
             state.job.Error=tostring(result)
@@ -1307,7 +1355,7 @@ local function run(label,fn,isBuild)
             elseif isBuild and #state.created>state.job.OwnedAtStart then
                 state.job.Preserved=true
             end
-            log(label..": "..tostring(result)..(state.job.Preserved and ". Созданные объекты оставлены в игре."or""))
+            log(label..": ошибка — "..tostring(result)..(state.job.Preserved and ". Созданные объекты оставлены в игре."or""))
         end
         state.job.Duration=os.clock()-started-state.job.PausedSeconds
         state.job.Created=#state.created
@@ -1355,7 +1403,7 @@ local settingsButton=widget(options,"TextButton","Save Settings",0,262,502,32)
 local optionHint=widget(options,"TextLabel","Normal: 1 / 1 · Rapid: 2 / 16 · Batch: 4 / 48\nОчередь создания / размер групп. NPC.Trig только сохраняется.",0,302,502,64);optionHint.BackgroundTransparency=1;optionHint.TextSize=13
 local memoryLabel=widget(options,"TextLabel","Пауза по памяти, MB (0 — выкл.)",0,378,246,36);memoryLabel.BackgroundTransparency=1
 local memoryBox=widget(options,"TextBox",tostring(config.MaxMemoryMB),256,378,238,36);memoryBox.ClearTextOnFocus=false
-local skipToggle=widget(options,"TextButton","[✓] Пропускать неподдерживаемые детали",0,430,494,40)
+local skipToggle=widget(options,"TextButton","[✓] Пропускать неподдерживаемые детали/настройки",0,430,494,40)
 local compareBody=bodies.Compare
 local scanButton=widget(compareBody,"TextButton","Сравнить с сохранением",0,0,246,36)
 local repairButton=widget(compareBody,"TextButton","Восстановить выбранное",256,0,246,36)
@@ -1419,7 +1467,7 @@ local function auditScan(shift,options)
     assert(state.data and state.sourceRaw,"Сначала Load File")
     options=options or{}
     local plan=planFor(state.data,options.SkipUnsupportedParts)
-    options.Geometry,options.Skipped=plan.Geometry,plan.Skipped
+    options.Geometry,options.Skipped,options.LogicBundle=plan.Geometry,plan.Skipped,plan.LogicBundle
     progress("Сопоставление существующих блоков",0,1)
     local scan=Reconcile.Scan(state.data,shift,config.CopyLogicBlocks,candidates(),options)
     state.auditScan,state.auditShift,state.auditOptions,state.auditRaw=scan,shift,options,state.sourceRaw
@@ -1440,7 +1488,7 @@ end
 flag(originalPosition,"OriginalPosition","Original Position");flag(saveWorld,"SaveWorldPosition","Save World Position")
 flag(copyLogic,"CopyLogicBlocks","Copy Logic Blocks");flag(previewToggle,"PreviewEnabled","Preview Enabled");flag(rollbackToggle,"RollbackOnError","Rollback On Error")
 flag(groundToggle,"GroundSnap","Ground Snap")
-flag(skipToggle,"SkipUnsupportedParts","Пропускать неподдерживаемые детали")
+flag(skipToggle,"SkipUnsupportedParts","Пропускать неподдерживаемые детали/настройки")
 modeButton.Text="Build Mode: "..config.Mode;delayBox.Text=tostring(config.Delay)
 rotationBox.Text=tostring(config.Rotation);offsetBox.Text=table.concat(config.Offset,", ")
 connect(settingsButton.MouseButton1Click,idle(function()writefile(configPath,Http:JSONEncode(config));log("Настройки сохранены")end))
@@ -1484,7 +1532,7 @@ connect(loadButton.MouseButton1Click,function()run("Загрузка",function()
     state.auditScan=nil;state.auditSelected={};auditRender()
     if data.ZeroNormalized then config.OriginalPosition=false;originalPosition.Text="[ ] Original Position"end
     preview()
-    return {Loaded=true,File=path,Parts=plan.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0,Skipped=plan.Skipped,SkippedParts=plan.SkippedParts,SkippedDecals=plan.SkippedDecals}
+    return {Loaded=true,File=path,Parts=plan.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0,Skipped=plan.Skipped,SkippedParts=plan.SkippedParts,SkippedDecals=plan.SkippedDecals,SkippedSettings=plan.SkippedSettings}
 end)end)
 connect(listButton.MouseButton1Click,idle(function()
     assert(type(listfiles)=="function","listfiles unavailable")
@@ -1499,7 +1547,7 @@ connect(saveButton.MouseButton1Click,function()run("Сохранение",functi
     local data=snapshot()
     local restorable,restoreError=pcall(Transfer.Validate,data)
     local partialOK,partialPlan=pcall(function()local _,plan=Transfer.Validate(data,{SkipUnsupportedParts=true});return plan end)
-    data.ExporterVersion="0.1.4"
+    data.ExporterVersion="0.1.5"
     data.RestoreValidation={Pass=restorable,Error=not restorable and tostring(restoreError)or nil}
     data.PartialRestoreValidation={Pass=partialOK,Skipped=partialOK and partialPlan.Skipped or nil,Error=not partialOK and tostring(partialPlan)or nil}
     local name=saveName.Text:match("^%s*(.-)%s*$")
@@ -1513,7 +1561,7 @@ connect(saveButton.MouseButton1Click,function()run("Сохранение",functi
     filename.Text=name
     state.data,state.sourceRaw,state.sourceFile=data,raw,name
     log("Сохранён файл: "..name)
-    return {Saved=true,File=name,Parts=#data.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0,Restorable=restorable,RestoreError=not restorable and tostring(restoreError)or nil,CanBuildWithSkips=config.SkipUnsupportedParts and partialOK,SkippedParts=partialOK and partialPlan.SkippedParts or 0,SkippedDecals=partialOK and partialPlan.SkippedDecals or 0}
+    return {Saved=true,File=name,Parts=#data.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0,Restorable=restorable,RestoreError=not restorable and tostring(restoreError)or nil,CanBuildWithSkips=config.SkipUnsupportedParts and partialOK,SkippedParts=partialOK and partialPlan.SkippedParts or 0,SkippedDecals=partialOK and partialPlan.SkippedDecals or 0,SkippedSettings=partialOK and partialPlan.SkippedSettings or 0}
 end)end)
 connect(buildButton.MouseButton1Click,function()run("Постройка",function()
     assert(state.data,"Сначала Load File")
@@ -1535,7 +1583,7 @@ connect(resumeButton.MouseButton1Click,function()run("Продолжение",fu
     assert(not workspace.StreamingEnabled,"Resume требует полной реплики карты: StreamingEnabled включён")
     local cp=Journal.Read(state.sourceRaw);local shift=cf(cp.Transform)
     local plan=planFor(state.data,cp.SkipUnsupportedParts==true)
-    local requests=Reconcile.Requests(state.data,shift,cp.CopyLogicBlocks,false,plan.Geometry)
+    local requests=Reconcile.Requests(state.data,shift,cp.CopyLogicBlocks,false,plan.Geometry,plan.LogicBundle)
     progress("Поиск блоков контрольной точки",0,#requests)
     local matched=Reconcile.Match(requests,candidates(),{Token=cp.Token,Records=cp.Records})
     for _,r in ipairs(requests)do
@@ -1551,8 +1599,8 @@ connect(settingsOnlyButton.MouseButton1Click,function()run("Только нас�
     assert(state.data and state.data.LogicBlocks,"В файле нет физических logic blocks")
     assert(not workspace.StreamingEnabled,"Only settings требует полной реплики карты: StreamingEnabled включён")
     local shift,options=auditPlacement();options.OnlyLogic=true
-    planFor(state.data,options.SkipUnsupportedParts)
-    local requests=Reconcile.Requests(state.data,shift,true,true)
+    local plan=planFor(state.data,options.SkipUnsupportedParts)
+    local requests=Reconcile.Requests(state.data,shift,true,true,nil,plan.LogicBundle)
     local matched=Reconcile.Match(requests,candidates(),options)
     for _,r in ipairs(requests)do assert(matched[r.Key].Status=="Matched","Только настройки: блок "..r.Key.." не найден однозначно. Сначала Compare.")end
     state.acquireMatches,state.settingsOnly=matched,true;previewClear()

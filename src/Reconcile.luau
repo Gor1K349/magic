@@ -1,13 +1,14 @@
 -- Read-only matching and difference planning. No Create/Delete command lives here.
 return function(D,Logic)
     local R={}
-    function R.Requests(data,shift,copyLogic,onlyLogic,geometry)
+    function R.Requests(data,shift,copyLogic,onlyLogic,geometry,logicBundle)
         local requests={}
         if not onlyLogic then
             for i,p in ipairs(data.Parts)do if not geometry or geometry[i]then requests[#requests+1]={Key="g:"..i,Kind="geometry",Index=i,Name=p.ClassName=="SpawnLocation"and"Spawn"or"Part",ClassName=p.ClassName,CFrame=shift*D.cf(p.CFrame),Size=p.Size,Record=p}end end
         end
-        if copyLogic and data.LogicBlocks then
-            for i,p in ipairs(data.LogicBlocks.Blocks)do requests[#requests+1]={Key="l:"..i,Kind="logic",Index=i,Name=p.Name,ClassName=p.ClassName,CFrame=shift*D.cf(p.WorldCFrame),Size=p.Size,Record=p}end
+        local bundle=logicBundle or data.LogicBlocks
+        if copyLogic and bundle then
+            for i,p in ipairs(bundle.Blocks)do requests[#requests+1]={Key="l:"..i,Kind="logic",Index=i,Name=p.Name,ClassName=p.ClassName,CFrame=shift*D.cf(p.WorldCFrame),Size=p.Size,Record=p}end
         end
         return requests
     end
@@ -80,7 +81,7 @@ return function(D,Logic)
     end
     function R.Scan(data,shift,copyLogic,candidates,options)
         options=options or{}
-        local requests=R.Requests(data,shift,copyLogic,options.OnlyLogic,options.Geometry)
+        local requests=R.Requests(data,shift,copyLogic,options.OnlyLogic,options.Geometry,options.LogicBundle)
         local matches=R.Match(requests,candidates,options)
         local scan={Matches=matches,Rows={},Counts={Matched=0,Missing=0,Ambiguous=0,Unresolved=0,Differences=0},Shift=shift,Skipped=options.Skipped or{}}
         local function row(m,op,expected,actual,args,check,prepare)

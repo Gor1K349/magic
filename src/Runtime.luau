@@ -1,4 +1,4 @@
--- zero JJS Builder 0.1.4; standalone, no upstream AutoBuilder code or UI library.
+-- zero JJS Builder 0.1.5; standalone, no upstream AutoBuilder code or UI library.
 local PROFILE={PlaceId=9391468976,PlaceVersion=3695,Timeout=8,RetryCount=2,MaxParts=20000}
 local MODES={Normal={Delay=0.08,Window=1,Batch=1},Rapid={Delay=0.04,Window=2,Batch=16},Batch={Delay=0.03,Window=4,Batch=48}}
 assert(game.PlaceId==PROFILE.PlaceId,"zero: открой Jujutsu Shenanigans")
@@ -60,7 +60,7 @@ local function widget(parent,class,text,x,y,w,h)
     v.Text,v.TextWrapped,v.Parent=text,true,parent
     return v
 end
-local title=widget(panel,"TextButton","zero | JJS Builder 0.1.4",14,10,406,34)
+local title=widget(panel,"TextButton","zero | JJS Builder 0.1.5",14,10,406,34)
 title.BackgroundTransparency=1
 local minimizeButton=widget(panel,"TextButton","—",436,10,36,34)
 local closeButton=widget(panel,"TextButton","×",478,10,36,34)
@@ -347,7 +347,8 @@ local Transfer=makeTransfer({
     materialExists=function(name)return Enum.Material[name]~=nil end,
     preflight=function(plan)
         state.job.Skipped,state.job.SkippedParts,state.job.SkippedDecals=plan.Skipped,plan.SkippedParts,plan.SkippedDecals
-        progress("Проверка: пропуск деталей "..plan.SkippedParts..", декалей "..plan.SkippedDecals,0,plan.Parts)
+        state.job.SkippedSettings=plan.SkippedSettings
+        progress("Пропуск: "..plan.SkippedParts.." деталей, "..plan.SkippedDecals.." декалей, "..plan.SkippedSettings.." настроек",0,plan.Parts)
     end,
     poseMatches=poseMatches,logicMatches=logicMatches,verifyReferences=references,
     isBreakable=function(p)return p:IsDescendantOf(destructRoot)end,
@@ -495,7 +496,7 @@ local function run(label,fn,isBuild)
     state.busy,state.cancel,state.paused=true,false,false
     Journal.Deactivate();state.acquireMatches=nil;state.settingsOnly=false;state.reusedParts={}
     state.job={Format="ZeroJJSReportV1",Operation=label,PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,StartedAt=os.time(),PausedSeconds=0,Commands=0,Retries=0,AdaptiveDelay=config.Delay,Success=false,OwnedAtStart=#state.created}
-    state.job.AppVersion="0.1.4";Memory.Sample(true)
+    state.job.AppVersion="0.1.5";Memory.Sample(true)
     local started=os.clock()
     task.spawn(function()
         local ok,result=pcall(fn)
@@ -504,16 +505,16 @@ local function run(label,fn,isBuild)
             if type(result)=="table"and result.Saved then
                 local note=""
                 if not result.Restorable then
-                    note=result.CanBuildWithSkips and(". Можно построить с пропуском: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей.")or(". Есть ограничения восстановления: "..tostring(result.RestoreError))
+                    note=result.CanBuildWithSkips and(". Можно построить с пропуском: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей, "..result.SkippedSettings.." настроек.")or(". Есть ограничения восстановления: "..tostring(result.RestoreError))
                 end
                 log("Сохранено: "..result.File..note)
             elseif type(result)=="table"and result.Loaded then
-                log("Загружено. К постройке деталей: "..result.Parts..". Пропуск: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей.")
+                log("Загружено. К постройке деталей: "..result.Parts..". Пропуск: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей, "..result.SkippedSettings.." настроек.")
             elseif type(result)=="table"and result.CompletedWithChanges then
                 state.job.Preserved=true;state.job.RequiresReview=true
-                log("Постройка создана. Расхождений при финальной проверке: "..#result.Changes..". Объекты сохранены.")
+                log("Постройка создана. Расхождений при финальной проверке: "..#result.Changes..". Объекты сохранены."..(result.Partial and(" Пропущено настроек: "..result.SkippedSettings..".")or""))
             elseif type(result)=="table"and result.SettingsExpected then
-                log(label..": завершено. Настроек проверено: "..result.SettingsVerified.." / "..result.SettingsExpected..(result.Partial and(". Пропущено: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей.")or""))
+                log(label..": завершено. Настроек проверено: "..result.SettingsVerified.." / "..result.SettingsExpected..(result.Partial and(". Пропущено: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей, "..result.SkippedSettings.." настроек.")or""))
             else log(label..": завершено")end
         else
             state.job.Error=tostring(result)
@@ -524,7 +525,7 @@ local function run(label,fn,isBuild)
             elseif isBuild and #state.created>state.job.OwnedAtStart then
                 state.job.Preserved=true
             end
-            log(label..": "..tostring(result)..(state.job.Preserved and ". Созданные объекты оставлены в игре."or""))
+            log(label..": ошибка — "..tostring(result)..(state.job.Preserved and ". Созданные объекты оставлены в игре."or""))
         end
         state.job.Duration=os.clock()-started-state.job.PausedSeconds
         state.job.Created=#state.created
@@ -572,7 +573,7 @@ local settingsButton=widget(options,"TextButton","Save Settings",0,262,502,32)
 local optionHint=widget(options,"TextLabel","Normal: 1 / 1 · Rapid: 2 / 16 · Batch: 4 / 48\nОчередь создания / размер групп. NPC.Trig только сохраняется.",0,302,502,64);optionHint.BackgroundTransparency=1;optionHint.TextSize=13
 local memoryLabel=widget(options,"TextLabel","Пауза по памяти, MB (0 — выкл.)",0,378,246,36);memoryLabel.BackgroundTransparency=1
 local memoryBox=widget(options,"TextBox",tostring(config.MaxMemoryMB),256,378,238,36);memoryBox.ClearTextOnFocus=false
-local skipToggle=widget(options,"TextButton","[✓] Пропускать неподдерживаемые детали",0,430,494,40)
+local skipToggle=widget(options,"TextButton","[✓] Пропускать неподдерживаемые детали/настройки",0,430,494,40)
 local compareBody=bodies.Compare
 local scanButton=widget(compareBody,"TextButton","Сравнить с сохранением",0,0,246,36)
 local repairButton=widget(compareBody,"TextButton","Восстановить выбранное",256,0,246,36)
@@ -636,7 +637,7 @@ local function auditScan(shift,options)
     assert(state.data and state.sourceRaw,"Сначала Load File")
     options=options or{}
     local plan=planFor(state.data,options.SkipUnsupportedParts)
-    options.Geometry,options.Skipped=plan.Geometry,plan.Skipped
+    options.Geometry,options.Skipped,options.LogicBundle=plan.Geometry,plan.Skipped,plan.LogicBundle
     progress("Сопоставление существующих блоков",0,1)
     local scan=Reconcile.Scan(state.data,shift,config.CopyLogicBlocks,candidates(),options)
     state.auditScan,state.auditShift,state.auditOptions,state.auditRaw=scan,shift,options,state.sourceRaw
@@ -657,7 +658,7 @@ end
 flag(originalPosition,"OriginalPosition","Original Position");flag(saveWorld,"SaveWorldPosition","Save World Position")
 flag(copyLogic,"CopyLogicBlocks","Copy Logic Blocks");flag(previewToggle,"PreviewEnabled","Preview Enabled");flag(rollbackToggle,"RollbackOnError","Rollback On Error")
 flag(groundToggle,"GroundSnap","Ground Snap")
-flag(skipToggle,"SkipUnsupportedParts","Пропускать неподдерживаемые детали")
+flag(skipToggle,"SkipUnsupportedParts","Пропускать неподдерживаемые детали/настройки")
 modeButton.Text="Build Mode: "..config.Mode;delayBox.Text=tostring(config.Delay)
 rotationBox.Text=tostring(config.Rotation);offsetBox.Text=table.concat(config.Offset,", ")
 connect(settingsButton.MouseButton1Click,idle(function()writefile(configPath,Http:JSONEncode(config));log("Настройки сохранены")end))
@@ -701,7 +702,7 @@ connect(loadButton.MouseButton1Click,function()run("Загрузка",function()
     state.auditScan=nil;state.auditSelected={};auditRender()
     if data.ZeroNormalized then config.OriginalPosition=false;originalPosition.Text="[ ] Original Position"end
     preview()
-    return {Loaded=true,File=path,Parts=plan.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0,Skipped=plan.Skipped,SkippedParts=plan.SkippedParts,SkippedDecals=plan.SkippedDecals}
+    return {Loaded=true,File=path,Parts=plan.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0,Skipped=plan.Skipped,SkippedParts=plan.SkippedParts,SkippedDecals=plan.SkippedDecals,SkippedSettings=plan.SkippedSettings}
 end)end)
 connect(listButton.MouseButton1Click,idle(function()
     assert(type(listfiles)=="function","listfiles unavailable")
@@ -716,7 +717,7 @@ connect(saveButton.MouseButton1Click,function()run("Сохранение",functi
     local data=snapshot()
     local restorable,restoreError=pcall(Transfer.Validate,data)
     local partialOK,partialPlan=pcall(function()local _,plan=Transfer.Validate(data,{SkipUnsupportedParts=true});return plan end)
-    data.ExporterVersion="0.1.4"
+    data.ExporterVersion="0.1.5"
     data.RestoreValidation={Pass=restorable,Error=not restorable and tostring(restoreError)or nil}
     data.PartialRestoreValidation={Pass=partialOK,Skipped=partialOK and partialPlan.Skipped or nil,Error=not partialOK and tostring(partialPlan)or nil}
     local name=saveName.Text:match("^%s*(.-)%s*$")
@@ -730,7 +731,7 @@ connect(saveButton.MouseButton1Click,function()run("Сохранение",functi
     filename.Text=name
     state.data,state.sourceRaw,state.sourceFile=data,raw,name
     log("Сохранён файл: "..name)
-    return {Saved=true,File=name,Parts=#data.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0,Restorable=restorable,RestoreError=not restorable and tostring(restoreError)or nil,CanBuildWithSkips=config.SkipUnsupportedParts and partialOK,SkippedParts=partialOK and partialPlan.SkippedParts or 0,SkippedDecals=partialOK and partialPlan.SkippedDecals or 0}
+    return {Saved=true,File=name,Parts=#data.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0,Restorable=restorable,RestoreError=not restorable and tostring(restoreError)or nil,CanBuildWithSkips=config.SkipUnsupportedParts and partialOK,SkippedParts=partialOK and partialPlan.SkippedParts or 0,SkippedDecals=partialOK and partialPlan.SkippedDecals or 0,SkippedSettings=partialOK and partialPlan.SkippedSettings or 0}
 end)end)
 connect(buildButton.MouseButton1Click,function()run("Постройка",function()
     assert(state.data,"Сначала Load File")
@@ -752,7 +753,7 @@ connect(resumeButton.MouseButton1Click,function()run("Продолжение",fu
     assert(not workspace.StreamingEnabled,"Resume требует полной реплики карты: StreamingEnabled включён")
     local cp=Journal.Read(state.sourceRaw);local shift=cf(cp.Transform)
     local plan=planFor(state.data,cp.SkipUnsupportedParts==true)
-    local requests=Reconcile.Requests(state.data,shift,cp.CopyLogicBlocks,false,plan.Geometry)
+    local requests=Reconcile.Requests(state.data,shift,cp.CopyLogicBlocks,false,plan.Geometry,plan.LogicBundle)
     progress("Поиск блоков контрольной точки",0,#requests)
     local matched=Reconcile.Match(requests,candidates(),{Token=cp.Token,Records=cp.Records})
     for _,r in ipairs(requests)do
@@ -768,8 +769,8 @@ connect(settingsOnlyButton.MouseButton1Click,function()run("Только нас�
     assert(state.data and state.data.LogicBlocks,"В файле нет физических logic blocks")
     assert(not workspace.StreamingEnabled,"Only settings требует полной реплики карты: StreamingEnabled включён")
     local shift,options=auditPlacement();options.OnlyLogic=true
-    planFor(state.data,options.SkipUnsupportedParts)
-    local requests=Reconcile.Requests(state.data,shift,true,true)
+    local plan=planFor(state.data,options.SkipUnsupportedParts)
+    local requests=Reconcile.Requests(state.data,shift,true,true,nil,plan.LogicBundle)
     local matched=Reconcile.Match(requests,candidates(),options)
     for _,r in ipairs(requests)do assert(matched[r.Key].Status=="Matched","Только настройки: блок "..r.Key.." не найден однозначно. Сначала Compare.")end
     state.acquireMatches,state.settingsOnly=matched,true;previewClear()
