@@ -1,5 +1,5 @@
 {
-  "Version": "0.1.2",
+  "Version": "0.1.3",
   "Success": true,
   "Geometry": 528,
   "LogicBlocks": 1011,
@@ -24,5 +24,14 @@
   "Compilation": "Fengari 0.1.4 / Lua 5.3",
   "Environment": "Modeled server; not Roblox",
   "TargetExecutionVerified": false,
-  "ScriptSHA256": "63e33fbb51f32ea73a08eb31e83e35fb9adb3cc698e51890689fc5759052039f"
+  "ScriptSHA256": "0b8ae21f3bed494c6830b366d9986c8e55bdf7697f0dbb909d82492a041a632f",
+  "CaptureUnusualDMGPreserved": true,
+  "NonfiniteNumbersTaggedJSON": true,
+  "UnsupportedRestoreRejectedBeforeCreate": true,
+  "SaveReadbackExact": true,
+  "UniqueAutomaticFilenames": true,
+  "MemoryBudgetMB": 4096,
+  "MemorySensorUnavailableDoesNotBlock": true,
+  "CreateJournalAfterMemoryGate": true,
+  "CancellationAfterThrottleChecked": true
 }

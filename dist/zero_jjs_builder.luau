@@ -1,4 +1,4 @@
--- zero JJS Builder 0.1.2 | generated from src/ | JJS place 9391468976/3695
+-- zero JJS Builder 0.1.3 | generated from src/ | JJS place 9391468976/3695
 local makeLogicProfile=(function()
 -- zero physical-logic engine 0.1.0; contracts from JJS place 9391468976/3695.
 -- Dependency injection keeps the importer testable without executing the game.
@@ -37,11 +37,36 @@ return function(D)
     local capturedOnly={NPC={Trig=true}}
     local colors={Mesh=true,Team=true,Move=true,PointLight=true,SpotLight=true,SurfaceLight=true}
     local function finite(v) return type(v)=="number" and v==v and math.abs(v)<math.huge end
+    function E.EncodeNumber(v)
+        if type(v)~="number"or finite(v)then return v end
+        return {type="nonfinite-number",value=v~=v and"nan"or(v>0 and"inf"or"-inf")}
+    end
+    local function special(v)
+        if type(v)~="table"or v.type~="nonfinite-number"or type(v.value)~="string"then return nil end
+        local text=string.lower(v.value):gsub("^%+","")
+        if text=="inf"or text=="infinity"then return "inf"end
+        if text=="-inf"or text=="-infinity"then return "-inf"end
+        if text=="nan"or text=="-nan"then return "nan"end
+        return nil
+    end
+    function E.NumericText(v)
+        local kind=special(v)
+        assert(not kind,"Non-finite number captured; no measured editor setter can restore it")
+        return type(v)=="number"and tostring(v)or v
+    end
+    local function scalar(v,label,allowString)
+        local kind=special(v)
+        assert(not kind,label..": "..tostring(kind).." captured; restoration is unsupported")
+        assert(finite(v)or(allowString and type(v)=="string"),label..": invalid scalar (Lua type="..type(v)..", tag="..tostring(type(v)=="table"and v.type or v)..")")
+    end
     local function vector(v,n)
         assert(type(v)=="table" and #v==n,"Invalid vector length")
         for i=1,n do assert(finite(v[i]),"Non-finite component") end
     end
     local function same(a,b,seen)
+        a,b=E.EncodeNumber(a),E.EncodeNumber(b)
+        local sa,sb=special(a),special(b)
+        if sa or sb then return sa~=nil and sa==sb end
         if type(a)=="number" and type(b)=="number" then
             if a%1==0 and b%1==0 then return a==b end
             return math.abs(a-b)<=1e-4*math.max(1,math.abs(a),math.abs(b))
@@ -85,13 +110,15 @@ return function(D)
                     elseif string.sub(k,1,4)=="Flip" then
                         assert(type(v)=="boolean",label..": invalid boolean")
                     else
-                        assert(type(v)=="string" or finite(v),label..": invalid scalar "..k)
+                        scalar(v,label.."."..k,true)
                     end
                 end
             end
             if b.Name=="Sound" then
                 assert(type(b.Sound)=="table" and type(b.Sound.SoundId)=="string",label..": missing child sound settings")
-                assert(finite(b.Sound.Volume) and finite(b.Sound.RollOffMaxDistance) and type(b.Sound.Looped)=="boolean",label..": invalid sound")
+                scalar(b.Sound.Volume,label..".Sound.Volume",false)
+                scalar(b.Sound.RollOffMaxDistance,label..".Sound.RollOffMaxDistance",false)
+                assert(type(b.Sound.Looped)=="boolean",label..": invalid sound loop flag")
             end
             if b.Destination then vector(b.Destination,12) end
             if b.Color then vector(b.Color,3) end
@@ -108,7 +135,7 @@ return function(D)
                 if k=="Dict" then payload=prepare==false and v or D.compress(v)
                 elseif k=="Des" then payload=transform*D.cf(v.values)
                 elseif k=="Boost" then payload=D.vec(v.values)
-                elseif type(v)=="number" then payload=tostring(v) end
+                elseif type(v)=="number"or special(v)then payload=E.NumericText(v)end
                 commands[#commands+1]={Command=map[b.Name][k],Value=payload,Attribute=k,Expected=v}
             end
         end
@@ -119,13 +146,46 @@ return function(D)
             for _,p in ipairs({{"SoundId","SoundId"},{"Volume","SoundVol"},{"RollOffMaxDistance","SoundRange"},{"Looped","SoundLoop"}}) do
                 local v=b.Sound[p[1]]
                 if p[1]=="SoundId" then v=string.gsub(v,"^rbxassetid://","") end
-                if type(v)=="number" then v=tostring(v) end
+                if type(v)=="number"or special(v)then v=E.NumericText(v)end
                 commands[#commands+1]={Command=p[2],Value=v,SoundProperty=p[1],Expected=b.Sound[p[1]]}
             end
         end
         return commands
     end
     return E
+end
+
+end)()
+local makeMemoryBudget=(function()
+-- A soft client-memory budget. This cannot cancel asset loads already in flight.
+return function(D)
+    local M={}
+    local last,reading=-math.huge,nil
+    function M.Sample(force)
+        if force or D.clock()-last>=0.25 then
+            last=D.clock()
+            local ok,value=pcall(D.read)
+            reading=ok and type(value)=="number"and value==value and value>0 and value<math.huge and value or nil
+        end
+        local job=D.job()
+        if job then
+            if reading then
+                job.MemorySensorUnavailable=nil;job.MemorySensorError=nil
+                job.MemoryMB=reading;job.PeakMemoryMB=math.max(job.PeakMemoryMB or 0,reading)
+            else job.MemorySensorUnavailable=true end
+        end
+        return reading
+    end
+    function M.Allow()
+        local used=M.Sample(false)
+        local limit=D.limit()
+        if used and limit>0 and used>=limit then
+            D.pause(used,limit)
+            return false
+        end
+        return true
+    end
+    return M
 end
 
 end)()
@@ -701,7 +761,7 @@ end
 
 
 end)()
--- zero JJS Builder 0.1.2; standalone, no upstream AutoBuilder code or UI library.
+-- zero JJS Builder 0.1.3; standalone, no upstream AutoBuilder code or UI library.
 local PROFILE={PlaceId=9391468976,PlaceVersion=3695,Timeout=8,RetryCount=2,MaxParts=20000}
 local MODES={Normal={Delay=0.08,Window=1,Batch=1},Rapid={Delay=0.04,Window=2,Batch=16},Batch={Delay=0.03,Window=4,Batch=48}}
 assert(game.PlaceId==PROFILE.PlaceId,"zero: открой Jujutsu Shenanigans")
@@ -716,6 +776,7 @@ local Http=game:GetService("HttpService")
 local Players=game:GetService("Players")
 local UIS=game:GetService("UserInputService")
 local RS=game:GetService("ReplicatedStorage")
+local Stats=game:GetService("Stats")
 local player=assert(Players.LocalPlayer,"Client required")
 local remote=assert(RS:WaitForChild("Remotes",10),"Remotes missing"):WaitForChild("BuildEvent",10)
 assert(remote and remote:IsA("RemoteEvent"),"BuildEvent missing")
@@ -727,13 +788,14 @@ local coreRoot=assert(map:FindFirstChild("Core"),"Map.Core missing"):FindFirstCh
 local destructRoot=assert(map:FindFirstChild("Destructible"),"Map.Destructible missing"):FindFirstChild("Buildable")
 local logicRoot=assert(workspace:FindFirstChild("Logic"),"Workspace.Logic missing")
 assert(coreRoot and destructRoot,"Buildable folders missing")
-local config={Mode="Batch",Delay=0.03,CopyLogicBlocks=true,SaveWorldPosition=true,OriginalPosition=true,PreviewEnabled=true,Offset={0,0,-25},Rotation=0,RollbackOnError=false,GroundSnap=false,RollbackPolicyVersion=2}
+local config={Mode="Batch",Delay=0.03,CopyLogicBlocks=true,SaveWorldPosition=true,OriginalPosition=true,PreviewEnabled=true,Offset={0,0,-25},Rotation=0,RollbackOnError=false,GroundSnap=false,RollbackPolicyVersion=2,MaxMemoryMB=4096}
 local configPath="zero_jjs_builder_config.json"
 if type(isfile)=="function"and isfile(configPath)then
     local ok,saved=pcall(function()return Http:JSONDecode(readfile(configPath))end)
     if ok and type(saved)=="table"then
         if MODES[saved.Mode]then config.Mode=saved.Mode;config.Delay=MODES[saved.Mode].Delay end
         if type(saved.Delay)=="number"and saved.Delay>=0.01 and saved.Delay<=2 then config.Delay=saved.Delay end
+        if type(saved.MaxMemoryMB)=="number"and(saved.MaxMemoryMB==0 or(saved.MaxMemoryMB>=512 and saved.MaxMemoryMB<=32768))then config.MaxMemoryMB=saved.MaxMemoryMB end
         if type(saved.Rotation)=="number"and saved.Rotation==saved.Rotation and math.abs(saved.Rotation)<=36000 then config.Rotation=saved.Rotation end
         if type(saved.Offset)=="table"and #saved.Offset==3 then
             local valid=true;for _,n in ipairs(saved.Offset)do if type(n)~="number"or n~=n or math.abs(n)>100000 then valid=false end end
@@ -761,7 +823,7 @@ local function widget(parent,class,text,x,y,w,h)
     v.Text,v.TextWrapped,v.Parent=text,true,parent
     return v
 end
-local title=widget(panel,"TextButton","zero | JJS Builder 0.1.2",14,10,448,34)
+local title=widget(panel,"TextButton","zero | JJS Builder 0.1.3",14,10,448,34)
 title.BackgroundTransparency=1
 local closeButton=widget(panel,"TextButton","×",478,10,36,34)
 local status=widget(panel,"TextLabel","Готово. Загрузи файл или сохрани текущую карту.",14,478,502,62)
@@ -770,7 +832,8 @@ local details=widget(panel,"TextLabel","",14,542,502,45);details.BackgroundTrans
 local bodies,tabs={},{ }
 for i,name in ipairs({"Build","Stealer","Compare","Options"})do
     tabs[name]=widget(panel,"TextButton",name,14+(i-1)*127,54,121,36)
-    local body=Instance.new("Frame");body.Size,body.Position=UDim2.fromOffset(502,370),UDim2.fromOffset(14,100)
+    local body=Instance.new(name=="Options"and"ScrollingFrame"or"Frame");body.Size,body.Position=UDim2.fromOffset(502,370),UDim2.fromOffset(14,100)
+    if name=="Options"then body.CanvasSize=UDim2.fromOffset(0,440);body.ScrollBarThickness=6;body.BorderSizePixel=0 end
     body.BackgroundTransparency,body.Visible,body.Parent=1,name=="Build",panel;bodies[name]=body
 end
 local function connect(signal,fn)local c=signal:Connect(fn);state.connections[#state.connections+1]=c;return c end
@@ -783,6 +846,7 @@ end
 local lastProgress=0
 local lastCheckpoint=0
 local Journal
+local safeNumbers
 local function checkpoint(force)
     if not state.job then return end
     if not force and os.clock()-lastCheckpoint<2 then return end
@@ -793,7 +857,7 @@ local function checkpoint(force)
     end
     state.job.Created=#state.created
     state.job.Running=state.busy
-    local ok,err=pcall(function()writefile("zero_jjs_live_report.json",Http:JSONEncode(state.job))end)
+    local ok,err=pcall(function()writefile("zero_jjs_live_report.json",Http:JSONEncode(safeNumbers and safeNumbers(state.job)or state.job))end)
     if not ok then warn("zero: live report write failed: "..tostring(err))end
 end
 local function progress(phase,i,n)
@@ -807,8 +871,10 @@ local function cf(v)return CFrame.new(table.unpack(v))end
 local function vec(v)return Vector3.new(table.unpack(v))end
 local function color(v)return Color3.new(table.unpack(v))end
 local function components(v)return {v:GetComponents()}end
+local Logic
 local function pack(v)
     local t=typeof(v)
+    if t=="number"then return Logic.EncodeNumber(v)end
     if t=="CFrame"then return {type=t,values=components(v)}end
     if t=="Vector3"then return {type=t,values={v.X,v.Y,v.Z}}end
     if t=="Color3"then return {type=t,values={v.R,v.G,v.B}}end
@@ -821,7 +887,12 @@ local function cframeMatches(a,b)
     for i=1,12 do if math.abs(aa[i]-bb[i])>(i<=3 and 0.025 or 0.001)then return false end end
     return true
 end
-local Logic=makeLogicProfile({decode=function(s)return Http:JSONDecode(s)end,compress=function(s)return codec.to_zstd(s)end,cf=cf,vec=vec})
+Logic=makeLogicProfile({decode=function(s)return Http:JSONDecode(s)end,compress=function(s)return codec.to_zstd(s)end,cf=cf,vec=vec})
+safeNumbers=function(value)
+    if type(value)=="number"then return Logic.EncodeNumber(value)end
+    if type(value)=="table"then for key,v in pairs(value)do value[key]=safeNumbers(v)end end
+    return value
+end
 local function gate()
     if state.cleanup then return end
     local start=os.clock()
@@ -830,6 +901,17 @@ local function gate()
     assert(not state.cancel,"Отменено пользователем")
 end
 local function activeClock()return os.clock()-(state.job and state.job.PausedSeconds or 0)end
+local Memory=makeMemoryBudget({
+    clock=os.clock,read=function()return Stats:GetTotalMemoryUsageMb()end,
+    limit=function()return config.MaxMemoryMB end,job=function()return state.job end,
+    pause=function(used,limit)
+        state.paused=true
+        if state.releaseCaches then state.releaseCaches()end
+        if state.job then state.job.MemoryPause={UsedMB=used,LimitMB=limit}end
+        log("Пауза по памяти: "..math.floor(used).." / "..limit.." MB. Созданные объекты сохранены.")
+        checkpoint(true)
+    end,
+})
 local function awaitRead(predicate)
     local deadline=activeClock()+PROFILE.Timeout
     repeat
@@ -841,12 +923,18 @@ local function awaitRead(predicate)
     return false
 end
 local nextSend=0
-local function send(args)
+local function sendGate(args)
     gate()
+    while not state.cleanup and args[1]~="Delete"and not Memory.Allow()do gate()end
+end
+local function send(args,beforeSend)
+    sendGate(args)
     local delay=nextSend-os.clock()
     if delay>0 then task.wait(delay)end
+    sendGate(args)
     local interval=math.max(config.Delay,state.job and state.job.AdaptiveDelay or 0)
     nextSend=os.clock()+interval
+    if beforeSend then beforeSend()end
     remote:FireServer(table.unpack(args,1,args.n))
     if state.job then state.job.Commands=state.job.Commands+1 end
 end
@@ -935,7 +1023,7 @@ local createMany=makeCreateQueue({
         return(p.Position-r.CFrame.Position).Magnitude<0.025
     end,
     overlaps=function(a,b)return a.Kind==b.Kind and a.ClassName==b.ClassName and(a.CFrame.Position-b.CFrame.Position).Magnitude<0.06 end,
-    create=function(r)Journal.BeforeCreate(r);send({n=3,"Create",r.Name,r.CFrame.Position})end,
+    create=function(r)send({n=3,"Create",r.Name,r.CFrame.Position},function()Journal.BeforeCreate(r)end)end,
     owned=function(p,r)
         state.created[#state.created+1]=p;state.job.ConfirmedCreated=(state.job.ConfirmedCreated or 0)+1
         Journal.Bind(p,r,true)
@@ -1033,7 +1121,13 @@ local function snapshotLogic()
     for _,p in ipairs(logicRoot:GetChildren())do
         gate();assert(p:IsA("Part"),"Unsupported logic root: "..p.ClassName)
         local b={Name=p.Name,ClassName=p.ClassName,SourceId=#bundle.Blocks+1,WorldCFrame=components(p.CFrame),Size=pack(p.Size).values,Color=pack(p.Color).values,Attributes={}}
-        for k,v in pairs(p:GetAttributes())do if k~="ZeroJJSBuildSlot"then b.Attributes[k]=pack(v)end end
+        for k,v in pairs(p:GetAttributes())do if k~="ZeroJJSBuildSlot"then
+            b.Attributes[k]=pack(v)
+            if type(v)=="number"and(v~=v or math.abs(v)==math.huge)or(k=="DMG"and type(v)~="number"and type(v)~="string")then
+                state.job.CaptureDiagnostics=state.job.CaptureDiagnostics or{}
+                state.job.CaptureDiagnostics[#state.job.CaptureDiagnostics+1]={Block=b.SourceId,Name=p.Name,Attribute=k,NativeType=typeof(v),Value=b.Attributes[k],Position=components(p.CFrame)}
+            end
+        end end
         local dest=p:FindFirstChild("Dest");if dest and dest:IsA("BasePart")then b.Destination=components(dest.CFrame)end
         if p.Name=="Sound"then
             local s=assert(sound(p),"Core.Sound missing")
@@ -1044,7 +1138,7 @@ local function snapshotLogic()
     end
     local folder=workspace:FindFirstChild("LogicData");folder=folder and folder:FindFirstChild("CustomChar")
     if folder then for _,r in ipairs(folder:GetChildren())do if r:IsA("ObjectValue")and ids[r.Value]then bundle.References[#bundle.References+1]={Name=r.Name,TargetSourceId=ids[r.Value]}end end end
-    Logic.Validate(bundle);return bundle
+    return bundle
 end
 local function snapshot()
     assert(not workspace.StreamingEnabled,"StreamingEnabled: полнота карты не подтверждена; сохранение остановлено")
@@ -1066,7 +1160,6 @@ local function snapshot()
         end
     end
     if config.CopyLogicBlocks then data.LogicBlocks=snapshotLogic()end
-    Transfer.Validate(data)
     if not config.SaveWorldPosition then
         -- Normalize the complete map together while retaining compatible world CFs.
         local origin=data.Parts[1]and cf(data.Parts[1].CFrame)or(data.LogicBlocks and data.LogicBlocks.Blocks[1]and cf(data.LogicBlocks.Blocks[1].WorldCFrame))or CFrame.new()
@@ -1079,7 +1172,7 @@ local function snapshot()
         end
         data.ZeroNormalized=true
     end
-    return data
+    return safeNumbers(data)
 end
 local function previewClear()if state.preview then state.preview:Destroy();state.preview=nil end;state.previewShift=nil end
 local function transform()
@@ -1148,12 +1241,15 @@ local function run(label,fn,isBuild)
     state.busy,state.cancel,state.paused=true,false,false
     Journal.Deactivate();state.acquireMatches=nil;state.settingsOnly=false;state.reusedParts={}
     state.job={Format="ZeroJJSReportV1",Operation=label,PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,StartedAt=os.time(),PausedSeconds=0,Commands=0,Retries=0,AdaptiveDelay=config.Delay,Success=false,OwnedAtStart=#state.created}
+    state.job.AppVersion="0.1.3";Memory.Sample(true)
     local started=os.clock()
     task.spawn(function()
         local ok,result=pcall(fn)
         if ok then
             state.job.Success=not(type(result)=="table"and result.Success==false);state.job.Result=result
-            if type(result)=="table"and result.CompletedWithChanges then
+            if type(result)=="table"and result.Saved then
+                log("Сохранено: "..result.File..(result.Restorable and""or". Есть ограничения восстановления: "..tostring(result.RestoreError)))
+            elseif type(result)=="table"and result.CompletedWithChanges then
                 state.job.Preserved=true;state.job.RequiresReview=true
                 log("Постройка создана. Расхождений при финальной проверке: "..#result.Changes..". Объекты сохранены.")
             elseif type(result)=="table"and result.SettingsExpected then
@@ -1175,7 +1271,7 @@ local function run(label,fn,isBuild)
         state.job.Running=false
         state.lastReport=state.job
         local file="zero_jjs_report_"..os.time()..".json"
-        local saved,err=pcall(function()writefile(file,Http:JSONEncode(state.job))end)
+        local saved,err=pcall(function()writefile(file,Http:JSONEncode(safeNumbers(state.job)))end)
         if not saved then warn("zero: report write failed: "..tostring(err))end
         details.Text="Команд: "..state.job.Commands.." | повторов: "..state.job.Retries.." | "..string.format("%.1f",state.job.Duration).." с | "..file
         state.busy,state.paused=false,false
@@ -1214,6 +1310,8 @@ local rollbackToggle=widget(options,"TextButton","[ ] Rollback On Error",0,182,5
 local groundToggle=widget(options,"TextButton","[ ] Ground Snap",0,222,502,32)
 local settingsButton=widget(options,"TextButton","Save Settings",0,262,502,32)
 local optionHint=widget(options,"TextLabel","Normal: 1 / 1 · Rapid: 2 / 16 · Batch: 4 / 48\nОчередь создания / размер групп. NPC.Trig только сохраняется.",0,302,502,64);optionHint.BackgroundTransparency=1;optionHint.TextSize=13
+local memoryLabel=widget(options,"TextLabel","Пауза по памяти, MB (0 — выкл.)",0,378,246,36);memoryLabel.BackgroundTransparency=1
+local memoryBox=widget(options,"TextBox",tostring(config.MaxMemoryMB),256,378,238,36);memoryBox.ClearTextOnFocus=false
 local compareBody=bodies.Compare
 local scanButton=widget(compareBody,"TextButton","Сравнить с сохранением",0,0,246,36)
 local repairButton=widget(compareBody,"TextButton","Восстановить выбранное",256,0,246,36)
@@ -1282,6 +1380,9 @@ local function auditScan(shift,options)
     auditRender()
     return scan
 end
+state.releaseCaches=function()
+    previewClear();auditClear();state.auditScan=nil;state.auditSelected={}
+end
 local function idle(fn)return function(...)if state.busy then log("Настройки заблокированы до завершения операции");return end;local ok,err=pcall(fn,...);if not ok then log(tostring(err))end end end
 local function flag(button,key,label)
     button.Text=(config[key]and"[✓] "or"[ ] ")..label
@@ -1314,6 +1415,12 @@ connect(delayBox.FocusLost,function()
     if not(n and n>=0.01 and n<=2)then delayBox.Text=tostring(config.Delay);log("Build Delay: 0.01–2 секунды");return end
     speedDelay(n)
 end)
+connect(memoryBox.FocusLost,function()
+    local n=tonumber(memoryBox.Text)
+    if not(n and(n==0 or(n>=512 and n<=32768)))then memoryBox.Text=tostring(config.MaxMemoryMB);log("Лимит памяти: 512–32768 MB, либо 0 для отключения");return end
+    config.MaxMemoryMB=n
+    if state.paused then log("Лимит изменён. Нажми Pause / Resume для продолжения.")end
+end)
 connect(rotationBox.FocusLost,idle(function()local n=tonumber(rotationBox.Text);assert(n and n==n and math.abs(n)<=36000,"Некорректный угол");config.Rotation=n;previewClear();state.auditScan=nil;state.auditSelected={};auditRender()end))
 connect(offsetBox.FocusLost,idle(function()
     local values={};for value in string.gmatch(offsetBox.Text,"[^,]+")do local n=tonumber(value);assert(n,"Offset: некорректное число");values[#values+1]=n end
@@ -1341,15 +1448,23 @@ connect(listButton.MouseButton1Click,idle(function()
     log("Файл "..state.fileIndex.." / "..#names..". Нажми List Files ещё раз для следующего.")
 end))
 connect(saveButton.MouseButton1Click,function()run("Сохранение",function()
+    state.releaseCaches()
     local data=snapshot()
+    local restorable,restoreError=pcall(Transfer.Validate,data)
+    data.ExporterVersion="0.1.3"
+    data.RestoreValidation={Pass=restorable,Error=not restorable and tostring(restoreError)or nil}
     local name=saveName.Text:match("^%s*(.-)%s*$")
-    if name==""then name="zero_jjs_map_"..os.time()..".autov2"end
+    if name==""then name="zero_jjs_map_"..os.time().."_"..Http:GenerateGUID(false):sub(1,8)..".autov2"end
     assert(not name:find("[/\\:]"),"Укажи только имя файла без папки")
     if not name:match("%.autov2$")then name=name..".autov2"end
     if type(isfile)=="function"then assert(not isfile(name),"Файл уже существует; выбери другое имя")end
-    writefile(name,Http:JSONEncode(data));filename.Text=name
+    local raw=Http:JSONEncode(data)
+    writefile(name,raw)
+    assert(readfile(name)==raw,"Содержимое сохранённого файла не прошло проверку чтением")
+    filename.Text=name
+    state.data,state.sourceRaw,state.sourceFile=data,raw,name
     log("Сохранён файл: "..name)
-    return {File=name,Parts=#data.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0}
+    return {Saved=true,File=name,Parts=#data.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0,Restorable=restorable,RestoreError=not restorable and tostring(restoreError)or nil}
 end)end)
 connect(buildButton.MouseButton1Click,function()run("Постройка",function()
     assert(state.data,"Сначала Load File")

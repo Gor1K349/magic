@@ -35,11 +35,36 @@ return function(D)
     local capturedOnly={NPC={Trig=true}}
     local colors={Mesh=true,Team=true,Move=true,PointLight=true,SpotLight=true,SurfaceLight=true}
     local function finite(v) return type(v)=="number" and v==v and math.abs(v)<math.huge end
+    function E.EncodeNumber(v)
+        if type(v)~="number"or finite(v)then return v end
+        return {type="nonfinite-number",value=v~=v and"nan"or(v>0 and"inf"or"-inf")}
+    end
+    local function special(v)
+        if type(v)~="table"or v.type~="nonfinite-number"or type(v.value)~="string"then return nil end
+        local text=string.lower(v.value):gsub("^%+","")
+        if text=="inf"or text=="infinity"then return "inf"end
+        if text=="-inf"or text=="-infinity"then return "-inf"end
+        if text=="nan"or text=="-nan"then return "nan"end
+        return nil
+    end
+    function E.NumericText(v)
+        local kind=special(v)
+        assert(not kind,"Non-finite number captured; no measured editor setter can restore it")
+        return type(v)=="number"and tostring(v)or v
+    end
+    local function scalar(v,label,allowString)
+        local kind=special(v)
+        assert(not kind,label..": "..tostring(kind).." captured; restoration is unsupported")
+        assert(finite(v)or(allowString and type(v)=="string"),label..": invalid scalar (Lua type="..type(v)..", tag="..tostring(type(v)=="table"and v.type or v)..")")
+    end
     local function vector(v,n)
         assert(type(v)=="table" and #v==n,"Invalid vector length")
         for i=1,n do assert(finite(v[i]),"Non-finite component") end
     end
     local function same(a,b,seen)
+        a,b=E.EncodeNumber(a),E.EncodeNumber(b)
+        local sa,sb=special(a),special(b)
+        if sa or sb then return sa~=nil and sa==sb end
         if type(a)=="number" and type(b)=="number" then
             if a%1==0 and b%1==0 then return a==b end
             return math.abs(a-b)<=1e-4*math.max(1,math.abs(a),math.abs(b))
@@ -83,13 +108,15 @@ return function(D)
                     elseif string.sub(k,1,4)=="Flip" then
                         assert(type(v)=="boolean",label..": invalid boolean")
                     else
-                        assert(type(v)=="string" or finite(v),label..": invalid scalar "..k)
+                        scalar(v,label.."."..k,true)
                     end
                 end
             end
             if b.Name=="Sound" then
                 assert(type(b.Sound)=="table" and type(b.Sound.SoundId)=="string",label..": missing child sound settings")
-                assert(finite(b.Sound.Volume) and finite(b.Sound.RollOffMaxDistance) and type(b.Sound.Looped)=="boolean",label..": invalid sound")
+                scalar(b.Sound.Volume,label..".Sound.Volume",false)
+                scalar(b.Sound.RollOffMaxDistance,label..".Sound.RollOffMaxDistance",false)
+                assert(type(b.Sound.Looped)=="boolean",label..": invalid sound loop flag")
             end
             if b.Destination then vector(b.Destination,12) end
             if b.Color then vector(b.Color,3) end
@@ -106,7 +133,7 @@ return function(D)
                 if k=="Dict" then payload=prepare==false and v or D.compress(v)
                 elseif k=="Des" then payload=transform*D.cf(v.values)
                 elseif k=="Boost" then payload=D.vec(v.values)
-                elseif type(v)=="number" then payload=tostring(v) end
+                elseif type(v)=="number"or special(v)then payload=E.NumericText(v)end
                 commands[#commands+1]={Command=map[b.Name][k],Value=payload,Attribute=k,Expected=v}
             end
         end
@@ -117,7 +144,7 @@ return function(D)
             for _,p in ipairs({{"SoundId","SoundId"},{"Volume","SoundVol"},{"RollOffMaxDistance","SoundRange"},{"Looped","SoundLoop"}}) do
                 local v=b.Sound[p[1]]
                 if p[1]=="SoundId" then v=string.gsub(v,"^rbxassetid://","") end
-                if type(v)=="number" then v=tostring(v) end
+                if type(v)=="number"or special(v)then v=E.NumericText(v)end
                 commands[#commands+1]={Command=p[2],Value=v,SoundProperty=p[1],Expected=b.Sound[p[1]]}
             end
         end

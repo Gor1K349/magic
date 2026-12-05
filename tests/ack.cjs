@@ -58,6 +58,8 @@ local PROFILE={PlaceId=9391468976,PlaceVersion=3695}
 local game={PlaceId=9391468976,PlaceVersion=3695}
 local config={Delay=0.03,RollbackOnError=true}
 local Journal={Deactivate=function()end}
+local Memory={Sample=function()end}
+local function safeNumbers(v)return v end
 local task={spawn=function(fn)fn()end}
 local os={clock=function()return 1 end,time=function()return 1 end}
 local Http={JSONEncode=function()return "report"end}
