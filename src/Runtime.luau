@@ -1,4 +1,4 @@
--- zero JJS Builder 0.1.5; standalone, no upstream AutoBuilder code or UI library.
+-- zero JJS Builder 0.1.6; standalone, no upstream AutoBuilder code or UI library.
 local PROFILE={PlaceId=9391468976,PlaceVersion=3695,Timeout=8,RetryCount=2,MaxParts=20000}
 local MODES={Normal={Delay=0.08,Window=1,Batch=1},Rapid={Delay=0.04,Window=2,Batch=16},Batch={Delay=0.03,Window=4,Batch=48}}
 assert(game.PlaceId==PROFILE.PlaceId,"zero: открой Jujutsu Shenanigans")
@@ -60,7 +60,7 @@ local function widget(parent,class,text,x,y,w,h)
     v.Text,v.TextWrapped,v.Parent=text,true,parent
     return v
 end
-local title=widget(panel,"TextButton","zero | JJS Builder 0.1.5",14,10,406,34)
+local title=widget(panel,"TextButton","zero | JJS Builder 0.1.6",14,10,406,34)
 title.BackgroundTransparency=1
 local minimizeButton=widget(panel,"TextButton","—",436,10,36,34)
 local closeButton=widget(panel,"TextButton","×",478,10,36,34)
@@ -177,7 +177,7 @@ local function send(args,beforeSend)
     remote:FireServer(table.unpack(args,1,args.n))
     if state.job then state.job.Commands=state.job.Commands+1 end
 end
-local function apply(label,args,predicate)
+local function apply(label,args,predicate,allowUnconfirmed)
     local selected=args[2]
     state.job.LastCommand={Label=label,Command=args[1],Property=args[1]=="LogicProp"and args[3]or nil,SelectionCount=type(selected)=="table"and #selected or 0}
     local already,correct=pcall(predicate)
@@ -204,6 +204,9 @@ local function apply(label,args,predicate)
         state.job.AdaptiveDelay=math.min(0.5,math.max(0.05,state.job.AdaptiveDelay*2))
         state.job.Retries=state.job.Retries+1
         log(label..": нет подтверждения; замедление и повтор "..(attempt+1))
+    end
+    if allowUnconfirmed and args[1]=="LogicProp"then
+        return false,{Reason="Server did not confirm property after bounded retries",Mismatch=state.job.LastMismatch}
     end
     error(label..": сервер не подтвердил изменение")
 end
@@ -285,6 +288,11 @@ local function candidates()
     for _,p in ipairs(logicRoot:GetChildren())do if p:IsA("BasePart")then result[#result+1]={Part=p,Kind="logic",ClassName=p.ClassName,Name=p.Name,Tag=p:GetAttribute("ZeroJJSBuildSlot")}end end
     return result
 end
+local function logicRead(p,plan)
+    if plan.SoundProperty then local s=sound(p);return s and pack(s[plan.SoundProperty])end
+    if plan.Destination then local d=p:FindFirstChild("Dest");return d and pack(d.CFrame)end
+    return pack(p:GetAttribute(plan.Attribute))
+end
 local Reconcile=makeReconcile({
     cf=cf,vec=vec,color=color,pack=pack,gate=gate,apply=apply,progress=progress,live=live,
     compress=function(s)return codec.to_zstd(s)end,
@@ -299,11 +307,7 @@ local Reconcile=makeReconcile({
         if key=="Breakable"then return p:IsDescendantOf(destructRoot)end
         return p[key]
     end,
-    logicRead=function(p,plan)
-        if plan.SoundProperty then local s=sound(p);return s and pack(s[plan.SoundProperty])end
-        if plan.Destination then local d=p:FindFirstChild("Dest");return d and pack(d.CFrame)end
-        return pack(p:GetAttribute(plan.Attribute))
-    end,
+    logicRead=logicRead,
 },Logic)
 local function acquire(requests)
     if not state.acquireMatches then return createMany(requests)end
@@ -350,7 +354,12 @@ local Transfer=makeTransfer({
         state.job.SkippedSettings=plan.SkippedSettings
         progress("Пропуск: "..plan.SkippedParts.." деталей, "..plan.SkippedDecals.." декалей, "..plan.SkippedSettings.." настроек",0,plan.Parts)
     end,
-    poseMatches=poseMatches,logicMatches=logicMatches,verifyReferences=references,
+    poseMatches=poseMatches,logicMatches=logicMatches,logicRead=logicRead,live=live,verifyReferences=references,
+    skipped=function(entry,total)
+        state.job.SkippedSettings=total;state.job.LastSkippedSetting=entry
+        log("Пропуск настройки: "..entry.Name.." #"..entry.Index.." / "..entry.Command..". Продолжаю остальные настройки.")
+        checkpoint(true)
+    end,
     isBreakable=function(p)return p:IsDescendantOf(destructRoot)end,
     decalMatches=function(p,d)
         for _,v in ipairs(p:GetChildren())do
@@ -496,7 +505,7 @@ local function run(label,fn,isBuild)
     state.busy,state.cancel,state.paused=true,false,false
     Journal.Deactivate();state.acquireMatches=nil;state.settingsOnly=false;state.reusedParts={}
     state.job={Format="ZeroJJSReportV1",Operation=label,PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,StartedAt=os.time(),PausedSeconds=0,Commands=0,Retries=0,AdaptiveDelay=config.Delay,Success=false,OwnedAtStart=#state.created}
-    state.job.AppVersion="0.1.5";Memory.Sample(true)
+    state.job.AppVersion="0.1.6";Memory.Sample(true)
     local started=os.clock()
     task.spawn(function()
         local ok,result=pcall(fn)
@@ -717,7 +726,7 @@ connect(saveButton.MouseButton1Click,function()run("Сохранение",functi
     local data=snapshot()
     local restorable,restoreError=pcall(Transfer.Validate,data)
     local partialOK,partialPlan=pcall(function()local _,plan=Transfer.Validate(data,{SkipUnsupportedParts=true});return plan end)
-    data.ExporterVersion="0.1.5"
+    data.ExporterVersion="0.1.6"
     data.RestoreValidation={Pass=restorable,Error=not restorable and tostring(restoreError)or nil}
     data.PartialRestoreValidation={Pass=partialOK,Skipped=partialOK and partialPlan.Skipped or nil,Error=not partialOK and tostring(partialPlan)or nil}
     local name=saveName.Text:match("^%s*(.-)%s*$")

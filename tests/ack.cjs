@@ -43,10 +43,18 @@ assert(calls[2][2][1][2]=="cf-a"and calls[3][2][1][2]=="cf-b")
 calls={}
 assert(not pcall(apply,"Rejected",{n=4,"LogicProp",{{}},"Image","bad"},function()return false end))
 assert(#calls==3 and state.job.Retries==2)
+calls={}
+local confirmed,issue=apply("LogicProp Shirt",{n=4,"LogicProp",{{}},"Shirt","11217133426"},function()return false end,true)
+assert(confirmed==false and issue.Reason and #calls==3)
+calls={}
+assert(not pcall(apply,"Move",{n=2,"Move",{{{},"cf","size"}}},function()return false end,true),"Non-logic failures were made skippable")
 calls={};cancelled=true
-assert(not pcall(apply,"Cancelled",{n=4,"LogicProp",{{},{}} ,"Image","id"},function()return false end))
+assert(not pcall(apply,"Cancelled",{n=4,"LogicProp",{{},{}} ,"Image","id"},function()return false end,true))
 assert(#calls==0)
-return "PASS: batch fallback; nil/false arguments; Move tuples; bounded retries; cancellation"
+cancelled=false
+send=function()error("send transport failure")end
+assert(not pcall(apply,"LogicProp Shirt",{n=4,"LogicProp",{{}},"Shirt","id"},function()return false end,true),"Transport exception became a property skip")
+return "PASS: batch fallback; nil/false arguments; Move tuples; bounded retries; explicit unconfirmed LogicProp result; cancellation and transport exceptions remain fatal"
 `;
 let status=laux.luaL_loadstring(L,to_luastring(code));if(status===lua.LUA_OK)status=lua.lua_pcall(L,0,1,0);
 if(status!==lua.LUA_OK)throw Error(to_jsstring(lua.lua_tolstring(L,-1)));

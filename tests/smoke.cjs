@@ -330,6 +330,76 @@ local readOnlyBefore=commands
 local selective=reconciler.Scan(regression,transform,true,selectedCandidates,{Geometry=prepared.Geometry,LogicBundle=prepared.LogicBundle,Skipped=prepared.Skipped})
 assert(selective.Counts.Matched==33 and selective.Counts.Differences==0 and commands==readOnlyBefore)
 assert(#reconciler.Report(selective).Skipped==6 and selective.Matches["l:32"].Part==logic[32])
+-- Native timeout regression: rejected NPC Shirt/Pants are skipped per target.
+blocks[30].Name="NPC";blocks[30].Attributes.Shirt="11217133426"
+blocks[31].Attributes.Shirt="11217133426";blocks[31].Attributes.Pants="11217133426"
+local rawWithClothes=ENCODE(regression)
+local nativeCreate=D.createMany
+D.createMany=function(requests)
+    local result=nativeCreate(requests)
+    for i,r in ipairs(requests)do result[i].SourceId=r.Record.SourceId end
+    return result
+end
+local taggedCreate=D.createMany
+local warnings,mode,cancelled={},"clothes",false
+local operationWarnings=0
+local gateOriginal=D.gate
+D.gate=function()assert(not cancelled,"cancelled")end
+D.live=function(p)return p.Alive~=false end
+D.preflight=function()operationWarnings=0 end
+D.skipped=function(entry,total)warnings[#warnings+1]=entry;operationWarnings=operationWarnings+1;assert(total>=operationWarnings)end
+local function nativeApply(label,args,verify,allow)
+    local property=args[1]=="LogicProp"and args[3]
+    local clothes=(property=="Shirt"or property=="Pants")and args[2][1].Name=="NPC"
+    local registry=mode=="registry"and property=="MoveNameFt"
+    local moveset=mode=="moveset"and args[2][1].Name=="Moveset"
+    if moveset and property=="Dict"then error("Dependent Dict reached native setter")end
+    if clothes or registry or(moveset and property=="MoveName")then
+        for _,p in ipairs(args[2])do
+            local reject=(clothes and p.SourceId==31 and(mode=="clothes"or mode=="cancel"or mode=="disappeared"))or(registry and p.SourceId==31)or(moveset and property=="MoveName")
+            if not reject then p.Attributes[property]=args[4]
+            elseif mode=="cancel"then cancelled=true
+            elseif mode=="disappeared"then p.Alive=false end
+        end
+        if verify()then return end
+        assert(allow,"strict unconfirmed setter")
+        return false,{Reason="Modeled bounded-retry timeout"}
+    end
+    return applyNormal(label,args,verify)
+end
+D.apply=nativeApply;parts={};logic={}
+local rejected=T.Build(regression,transform,true,{SkipUnsupportedParts=true})
+assert(rejected.Success and rejected.Partial and rejected.UnconfirmedSettings==2 and rejected.SkippedDuringBuild==2 and rejected.SkippedSettings==8)
+assert(rejected.SettingsVerified+2==rejected.SettingsExpected and rejected.SettingsProcessed==rejected.SettingsExpected)
+assert(logic[30].Attributes.Shirt=="11217133426"and logic[31].Attributes.Shirt==nil)
+assert(logic[31].Attributes.I=="001"and logic[31].Attributes.O=="002"and #rejected.Changes==0)
+assert(#warnings==2 and warnings[1].Index==31 and warnings[1].Attribute=="Shirt"and warnings[1].Actual.Type=="nil")
+assert(warnings[2].Attribute=="Pants"and warnings[1].Value=="11217133426")
+assert(ENCODE(regression)==rawWithClothes)
+-- Resume reuses all objects; settings-only never creates or moves geometry.
+local keptParts,keptLogic=parts,logic
+D.acquire=function(requests)local result={};for i,r in ipairs(requests)do result[i]=assert((r.Kind=="geometry"and keptParts or keptLogic)[r.SourceIndex])end;return result end
+D.reused=function()return true end
+D.createMany=function()error("Resume/Only settings created a duplicate")end
+local resumedWithSkips=T.Build(regression,transform,true,{Resume=true,SkipUnsupportedParts=true})
+assert(resumedWithSkips.Success and resumedWithSkips.UnconfirmedSettings==2)
+D.apply=function(label,args,verify,allow)assert(args[1]~="Move");return nativeApply(label,args,verify,allow)end
+assert(T.Build(regression,transform,true,{SettingsOnly=true,SkipUnsupportedParts=true}).UnconfirmedSettings==2)
+D.acquire=nil;D.reused=nil;D.createMany=taggedCreate;D.apply=nativeApply
+local strict={UseWorldCoordinates=true,Parts={},Decals={},LogicBlocks={Format="ZeroPhysicalLogicV1",Source=regression.LogicBlocks.Source,References={},Blocks={{SourceId=31,Name="NPC",ClassName="Part",WorldCFrame=blocks[31].WorldCFrame,Size={1,1,1},Attributes={Shirt="11217133426"}}}}}
+assert(not pcall(T.Build,strict,transform,true),"Strict native failure was swallowed")
+mode="cancel";cancelled=false;local beforeWarnings=#warnings
+assert(not pcall(T.Build,strict,transform,true,{SkipUnsupportedParts=true})and #warnings==beforeWarnings)
+cancelled=false;mode="disappeared"
+assert(not pcall(T.Build,strict,transform,true,{SkipUnsupportedParts=true})and #warnings==beforeWarnings)
+mode="registry";blocks[31].Attributes.MoveNameFt="registry-name";regression.LogicBlocks.References={{TargetSourceId=31,Name="registry-name"}}
+assert(not pcall(T.Build,regression,transform,true,{SkipUnsupportedParts=true}),"Required CustomChar name timeout was skipped")
+regression.LogicBlocks.References={};blocks[31].Attributes.MoveNameFt=nil
+mode="moveset";blocks[28].Attributes.MoveName="Custom"
+local dependency=T.Build(regression,transform,true,{SkipUnsupportedParts=true})
+assert(dependency.Success and dependency.UnconfirmedSettings==1 and dependency.SkippedDuringBuild==2)
+blocks[28].Attributes.MoveName=false
+D.apply=applyNormal;D.createMany=nativeCreate;D.live=nil;D.skipped=nil;D.preflight=nil;D.gate=gateOriginal
 blocks[32].Attributes.MoveNameFt=false;regression.LogicBlocks.References={{Name="kept",TargetSourceId=32}}
 assert(not pcall(T.Validate,regression,{SkipUnsupportedParts=true}),"Skipped mandatory registry name left an invalid CustomChar link")
 blocks[32].Attributes.MoveNameFt="kept";regression.LogicBlocks.References={}
@@ -378,7 +448,7 @@ assert(not pcall(queue,requests));assert(sends==0 and disconnected==4)
 cancelled=false;pending={};owned={};sends=0
 QD.owned=function(p)owned[#owned+1]=p;if #owned==3 then cancelled=true end end
 assert(not pcall(queue,unique));assert(#owned==4 and sends==4 and disconnected==5)
-return ENCODE({Success=true,Geometry=EXPECT.Parts,LogicBlocks=EXPECT.LogicBlocks,DictionaryByteExact=EXPECT.Dicts,BatchPropertyCommands=batchCommands,NormalPropertyCommands=normalCommands,QueueWindowMax=windowMax,CoincidentCreations="serialized",CreateRetryCount=0,RejectionPreflight=true,QueueCancellationCleanup=true,PartialBuildSkips=3,PartialDecalSkips=2,StableSourceIndices=true,PartialResumeOnlyMissing=true,PartialAuditNoWrites=true,Dummy32InfinityRegression=true,UnsupportedLogicSettingsSkipped=6,SettingsOnlyPreservesSkippedValue=true,FilteredLogicAudit=true,Environment="Fengari Lua 5.3 with modeled server; not Roblox"})
+return ENCODE({Success=true,Geometry=EXPECT.Parts,LogicBlocks=EXPECT.LogicBlocks,DictionaryByteExact=EXPECT.Dicts,BatchPropertyCommands=batchCommands,NormalPropertyCommands=normalCommands,QueueWindowMax=windowMax,CoincidentCreations="serialized",CreateRetryCount=0,RejectionPreflight=true,QueueCancellationCleanup=true,PartialBuildSkips=3,PartialDecalSkips=2,StableSourceIndices=true,PartialResumeOnlyMissing=true,PartialAuditNoWrites=true,Dummy32InfinityRegression=true,UnsupportedLogicSettingsSkipped=6,SettingsOnlyPreservesSkippedValue=true,FilteredLogicAudit=true,NativeShirtTimeoutSkippedPerTarget=true,ResumeSkipsWithoutDuplicateCreates=true,RuntimeDependencySkip=true,RequiredReferenceTimeoutFatal=true,Environment="Fengari Lua 5.3 with modeled server; not Roblox"})
 `;
 const code=`local PROFILE=(function()\n${src('LogicProfile')}\nend)()\nlocal QUEUE=(function()\n${src('CreateQueue')}\nend)()\nlocal TRANSFER=(function()\n${src('Transfer')}\nend)()\nlocal RECONCILE=(function()\n${src('Reconcile')}\nend)()\n${fixture}`;
 

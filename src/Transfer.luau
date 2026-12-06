@@ -79,8 +79,8 @@ return function(D,Logic)
         for _,e in ipairs(entries)do result[#result+1]=e.Part end
         return result
     end
-    local function command(label,args,predicate)
-        D.gate();D.apply(label,args,predicate)
+    local function command(label,args,predicate,allowUnconfirmed)
+        D.gate();return D.apply(label,args,predicate,allowUnconfirmed)
     end
     local function move(entries)
         for _,chunk in ipairs(chunks(entries))do
@@ -158,8 +158,23 @@ return function(D,Logic)
             assert(D.await(function()return D.decalMatches(geometryByIndex[d.PartIndex],d)end),"Spawn decal differs from the save")
         end
         local logicParts={}
-        local settingsTotal,settingsApplied=0,0
+        local settingsTotal,settingsApplied,settingsSkipped,unconfirmed=0,0,0,0
         if bundle then
+            local failedAttributes,requiredNames={},{}
+            for _,r in ipairs(bundle.References or{})do requiredNames[r.TargetSourceId]=true end
+            local function skipSetting(e,reason,issue)
+                D.gate()
+                assert(not D.live or D.live(e.Part),"Logic block disappeared before property skip: l:"..e.Index)
+                assert(not(e.Plan.Attribute=="MoveNameFt"and requiredNames[bundle.Blocks[e.Index].SourceId]),"Server did not confirm name required by CustomChar reference: l:"..e.Index)
+                local actual=D.logicRead and D.logicRead(e.Part,e.Plan)
+                local entry={Kind="logic-setting",Index=e.Index,Name=e.Name,Attribute=e.Plan.Attribute or e.Plan.SoundProperty or"Destination",Command=e.Plan.Command,Value=e.Plan.Expected,Actual=not D.logicRead and{Type="unavailable"}or(actual==nil and{Type="nil"}or actual),Reason=reason,DuringBuild=true,Issue=issue}
+                e.Plan.Skipped=true
+                failedAttributes[e.Index]=failedAttributes[e.Index]or{}
+                if e.Plan.Attribute then failedAttributes[e.Index][e.Plan.Attribute]=true end
+                preflight.Skipped[#preflight.Skipped+1]=entry
+                preflight.SkippedSettings=preflight.SkippedSettings+1;settingsSkipped=settingsSkipped+1
+                if D.skipped then D.skipped(entry,preflight.SkippedSettings)end
+            end
             local logicRequests={}
             for i,b in ipairs(bundle.Blocks)do logicRequests[i]={Key="l:"..i,SourceIndex=i,Kind="logic",Name=b.Name,ClassName=b.ClassName,CFrame=transform*D.cf(b.WorldCFrame),Size=b.Size,Record=b}end
             D.progress("Создание logic blocks",0,#logicRequests)
@@ -203,14 +218,32 @@ return function(D,Logic)
                 end)
                 for _,group in ipairs(grouped)do
                     for _,chunk in ipairs(chunks(group))do
-                        local p=chunk[1].Plan
-                        D.progress("Заполнение ID и настроек: "..p.Command,settingsApplied,settingsTotal)
-                        command("LogicProp "..p.Command,{n=4,"LogicProp",selection(chunk),p.Command,p.Value},function()
-                            for _,e in ipairs(chunk)do if not D.logicMatches(e.Part,e.Plan,Logic)then return false end end
+                        local active={}
+                        for _,e in ipairs(chunk)do
+                            if e.Name=="Moveset"and e.Plan.Attribute=="Dict"and failedAttributes[e.Index]and failedAttributes[e.Index].MoveName then
+                                skipSetting(e,"MoveName was not confirmed; dependent Dict was not applied")
+                            else active[#active+1]=e end
+                        end
+                        if #active>0 then
+                        local p=active[1].Plan
+                        D.progress("Заполнение ID и настроек: "..p.Command,settingsApplied+settingsSkipped,settingsTotal)
+                        local confirmed,issue=command("LogicProp "..p.Command,{n=4,"LogicProp",selection(active),p.Command,p.Value},function()
+                            for _,e in ipairs(active)do if not D.logicMatches(e.Part,e.Plan,Logic)then return false end end
                             return true
-                        end)
-                        settingsApplied=settingsApplied+#chunk
-                        D.progress("Заполнение ID и настроек: "..p.Command,settingsApplied,settingsTotal)
+                        end,options.SkipUnsupportedParts==true)
+                        if confirmed==false then
+                            assert(options.SkipUnsupportedParts,"Server did not confirm property")
+                            for _,e in ipairs(active)do
+                                D.gate()
+                                if D.logicMatches(e.Part,e.Plan,Logic)then settingsApplied=settingsApplied+1
+                                else
+                                    unconfirmed=unconfirmed+1
+                                    skipSetting(e,"Property was not confirmed within retry budget",issue)
+                                end
+                            end
+                        else settingsApplied=settingsApplied+#active end
+                        end
+                        D.progress("Заполнение ID и настроек: "..chunk[1].Plan.Command,settingsApplied+settingsSkipped,settingsTotal)
                     end
                 end
             end
@@ -253,12 +286,12 @@ return function(D,Logic)
             for i,b in ipairs(bundle.Blocks)do
                 D.gate();local part=logicParts[i]
                 if not D.poseMatches(part,transform*D.cf(b.WorldCFrame),b.Size)then changed("logic",i,b.Name,"CFrame/Size")end
-                for _,p in ipairs(plans[i])do if not D.logicMatches(part,p,Logic)then changed("logic",i,b.Name,p.Command)end end
+                for _,p in ipairs(plans[i])do if not p.Skipped and not D.logicMatches(part,p,Logic)then changed("logic",i,b.Name,p.Command)end end
                 if (part:GetAttribute("I")or"")~=(b.Attributes.I or"")or(part:GetAttribute("O")or"")~=(b.Attributes.O or"")then changed("logic",i,b.Name,"Inputs")end
             end
         end
         D.progress("Финальная проверка свойств",#entries+#logicParts,#entries+#logicParts)
-        return {Parts=#geometry,LogicBlocks=#logicParts,SettingsVerified=settingsApplied,SettingsExpected=settingsTotal,CapturedOnly=bundle and preflight.CapturedOnly or{},Success=#changes==0,CompletedWithChanges=#changes>0,Changes=changes,Skipped=preflight.Skipped,SkippedParts=preflight.SkippedParts,SkippedDecals=preflight.SkippedDecals,SkippedSettings=preflight.SkippedSettings,Partial=preflight.SkippedParts+preflight.SkippedDecals+preflight.SkippedSettings>0}
+        return {Parts=#geometry,LogicBlocks=#logicParts,SettingsVerified=settingsApplied,SettingsExpected=settingsTotal,SettingsProcessed=settingsApplied+settingsSkipped,UnconfirmedSettings=unconfirmed,SkippedDuringBuild=settingsSkipped,CapturedOnly=bundle and preflight.CapturedOnly or{},Success=#changes==0,CompletedWithChanges=#changes>0,Changes=changes,Skipped=preflight.Skipped,SkippedParts=preflight.SkippedParts,SkippedDecals=preflight.SkippedDecals,SkippedSettings=preflight.SkippedSettings,Partial=preflight.SkippedParts+preflight.SkippedDecals+preflight.SkippedSettings>0}
     end
     return T
 end

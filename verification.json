@@ -1,5 +1,5 @@
 {
-  "Version": "0.1.5",
+  "Version": "0.1.6",
   "Success": true,
   "Geometry": 528,
   "LogicBlocks": 1011,
@@ -24,7 +24,7 @@
   "Compilation": "Fengari 0.1.4 / Lua 5.3",
   "Environment": "Modeled server; not Roblox",
   "TargetExecutionVerified": false,
-  "ScriptSHA256": "467b9f25c39a85aacb7b3bba15e4d74275e0738827f08ecb21474344d5573399",
+  "ScriptSHA256": "89398e830d8d27523af1c224c7a3f5ae0d445d414103f800c9d2c82d1122760e",
   "CaptureUnusualDMGPreserved": true,
   "NonfiniteNumbersTaggedJSON": true,
   "UnsupportedRestoreRejectedBeforeCreate": true,
@@ -49,5 +49,19 @@
   "SettingsOnlyPreservesSkippedValue": true,
   "FilteredLogicAudit": true,
   "MovesetDictDependencyPreserved": true,
-  "MandatoryCustomCharNameGuard": true
+  "MandatoryCustomCharNameGuard": true,
+  "NativeShirtTimeoutSkippedPerTarget": true,
+  "ResumeSkipsWithoutDuplicateCreates": true,
+  "RuntimeDependencySkip": true,
+  "RequiredReferenceTimeoutFatal": true,
+  "CancellationNotSkipped": true,
+  "TransportErrorsNotSkipped": true,
+  "ActualCapturePreflight": {
+    "Geometry": 4823,
+    "SupportedGeometry": 4821,
+    "LogicBlocks": 6730,
+    "SkippedGeometry": 2,
+    "SkippedStaticSettings": 2,
+    "RemoteCalls": 0
+  }
 }

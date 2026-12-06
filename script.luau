@@ -1,4 +1,4 @@
--- zero JJS Builder 0.1.5 | generated from src/ | JJS place 9391468976/3695
+-- zero JJS Builder 0.1.6 | generated from src/ | JJS place 9391468976/3695
 local makeLogicProfile=(function()
 -- zero physical-logic engine 0.1.0; contracts from JJS place 9391468976/3695.
 -- Dependency injection keeps the importer testable without executing the game.
@@ -642,8 +642,8 @@ return function(D,Logic)
         for _,e in ipairs(entries)do result[#result+1]=e.Part end
         return result
     end
-    local function command(label,args,predicate)
-        D.gate();D.apply(label,args,predicate)
+    local function command(label,args,predicate,allowUnconfirmed)
+        D.gate();return D.apply(label,args,predicate,allowUnconfirmed)
     end
     local function move(entries)
         for _,chunk in ipairs(chunks(entries))do
@@ -721,8 +721,23 @@ return function(D,Logic)
             assert(D.await(function()return D.decalMatches(geometryByIndex[d.PartIndex],d)end),"Spawn decal differs from the save")
         end
         local logicParts={}
-        local settingsTotal,settingsApplied=0,0
+        local settingsTotal,settingsApplied,settingsSkipped,unconfirmed=0,0,0,0
         if bundle then
+            local failedAttributes,requiredNames={},{}
+            for _,r in ipairs(bundle.References or{})do requiredNames[r.TargetSourceId]=true end
+            local function skipSetting(e,reason,issue)
+                D.gate()
+                assert(not D.live or D.live(e.Part),"Logic block disappeared before property skip: l:"..e.Index)
+                assert(not(e.Plan.Attribute=="MoveNameFt"and requiredNames[bundle.Blocks[e.Index].SourceId]),"Server did not confirm name required by CustomChar reference: l:"..e.Index)
+                local actual=D.logicRead and D.logicRead(e.Part,e.Plan)
+                local entry={Kind="logic-setting",Index=e.Index,Name=e.Name,Attribute=e.Plan.Attribute or e.Plan.SoundProperty or"Destination",Command=e.Plan.Command,Value=e.Plan.Expected,Actual=not D.logicRead and{Type="unavailable"}or(actual==nil and{Type="nil"}or actual),Reason=reason,DuringBuild=true,Issue=issue}
+                e.Plan.Skipped=true
+                failedAttributes[e.Index]=failedAttributes[e.Index]or{}
+                if e.Plan.Attribute then failedAttributes[e.Index][e.Plan.Attribute]=true end
+                preflight.Skipped[#preflight.Skipped+1]=entry
+                preflight.SkippedSettings=preflight.SkippedSettings+1;settingsSkipped=settingsSkipped+1
+                if D.skipped then D.skipped(entry,preflight.SkippedSettings)end
+            end
             local logicRequests={}
             for i,b in ipairs(bundle.Blocks)do logicRequests[i]={Key="l:"..i,SourceIndex=i,Kind="logic",Name=b.Name,ClassName=b.ClassName,CFrame=transform*D.cf(b.WorldCFrame),Size=b.Size,Record=b}end
             D.progress("Создание logic blocks",0,#logicRequests)
@@ -766,14 +781,32 @@ return function(D,Logic)
                 end)
                 for _,group in ipairs(grouped)do
                     for _,chunk in ipairs(chunks(group))do
-                        local p=chunk[1].Plan
-                        D.progress("Заполнение ID и настроек: "..p.Command,settingsApplied,settingsTotal)
-                        command("LogicProp "..p.Command,{n=4,"LogicProp",selection(chunk),p.Command,p.Value},function()
-                            for _,e in ipairs(chunk)do if not D.logicMatches(e.Part,e.Plan,Logic)then return false end end
+                        local active={}
+                        for _,e in ipairs(chunk)do
+                            if e.Name=="Moveset"and e.Plan.Attribute=="Dict"and failedAttributes[e.Index]and failedAttributes[e.Index].MoveName then
+                                skipSetting(e,"MoveName was not confirmed; dependent Dict was not applied")
+                            else active[#active+1]=e end
+                        end
+                        if #active>0 then
+                        local p=active[1].Plan
+                        D.progress("Заполнение ID и настроек: "..p.Command,settingsApplied+settingsSkipped,settingsTotal)
+                        local confirmed,issue=command("LogicProp "..p.Command,{n=4,"LogicProp",selection(active),p.Command,p.Value},function()
+                            for _,e in ipairs(active)do if not D.logicMatches(e.Part,e.Plan,Logic)then return false end end
                             return true
-                        end)
-                        settingsApplied=settingsApplied+#chunk
-                        D.progress("Заполнение ID и настроек: "..p.Command,settingsApplied,settingsTotal)
+                        end,options.SkipUnsupportedParts==true)
+                        if confirmed==false then
+                            assert(options.SkipUnsupportedParts,"Server did not confirm property")
+                            for _,e in ipairs(active)do
+                                D.gate()
+                                if D.logicMatches(e.Part,e.Plan,Logic)then settingsApplied=settingsApplied+1
+                                else
+                                    unconfirmed=unconfirmed+1
+                                    skipSetting(e,"Property was not confirmed within retry budget",issue)
+                                end
+                            end
+                        else settingsApplied=settingsApplied+#active end
+                        end
+                        D.progress("Заполнение ID и настроек: "..chunk[1].Plan.Command,settingsApplied+settingsSkipped,settingsTotal)
                     end
                 end
             end
@@ -816,19 +849,19 @@ return function(D,Logic)
             for i,b in ipairs(bundle.Blocks)do
                 D.gate();local part=logicParts[i]
                 if not D.poseMatches(part,transform*D.cf(b.WorldCFrame),b.Size)then changed("logic",i,b.Name,"CFrame/Size")end
-                for _,p in ipairs(plans[i])do if not D.logicMatches(part,p,Logic)then changed("logic",i,b.Name,p.Command)end end
+                for _,p in ipairs(plans[i])do if not p.Skipped and not D.logicMatches(part,p,Logic)then changed("logic",i,b.Name,p.Command)end end
                 if (part:GetAttribute("I")or"")~=(b.Attributes.I or"")or(part:GetAttribute("O")or"")~=(b.Attributes.O or"")then changed("logic",i,b.Name,"Inputs")end
             end
         end
         D.progress("Финальная проверка свойств",#entries+#logicParts,#entries+#logicParts)
-        return {Parts=#geometry,LogicBlocks=#logicParts,SettingsVerified=settingsApplied,SettingsExpected=settingsTotal,CapturedOnly=bundle and preflight.CapturedOnly or{},Success=#changes==0,CompletedWithChanges=#changes>0,Changes=changes,Skipped=preflight.Skipped,SkippedParts=preflight.SkippedParts,SkippedDecals=preflight.SkippedDecals,SkippedSettings=preflight.SkippedSettings,Partial=preflight.SkippedParts+preflight.SkippedDecals+preflight.SkippedSettings>0}
+        return {Parts=#geometry,LogicBlocks=#logicParts,SettingsVerified=settingsApplied,SettingsExpected=settingsTotal,SettingsProcessed=settingsApplied+settingsSkipped,UnconfirmedSettings=unconfirmed,SkippedDuringBuild=settingsSkipped,CapturedOnly=bundle and preflight.CapturedOnly or{},Success=#changes==0,CompletedWithChanges=#changes>0,Changes=changes,Skipped=preflight.Skipped,SkippedParts=preflight.SkippedParts,SkippedDecals=preflight.SkippedDecals,SkippedSettings=preflight.SkippedSettings,Partial=preflight.SkippedParts+preflight.SkippedDecals+preflight.SkippedSettings>0}
     end
     return T
 end
 
 
 end)()
--- zero JJS Builder 0.1.5; standalone, no upstream AutoBuilder code or UI library.
+-- zero JJS Builder 0.1.6; standalone, no upstream AutoBuilder code or UI library.
 local PROFILE={PlaceId=9391468976,PlaceVersion=3695,Timeout=8,RetryCount=2,MaxParts=20000}
 local MODES={Normal={Delay=0.08,Window=1,Batch=1},Rapid={Delay=0.04,Window=2,Batch=16},Batch={Delay=0.03,Window=4,Batch=48}}
 assert(game.PlaceId==PROFILE.PlaceId,"zero: открой Jujutsu Shenanigans")
@@ -890,7 +923,7 @@ local function widget(parent,class,text,x,y,w,h)
     v.Text,v.TextWrapped,v.Parent=text,true,parent
     return v
 end
-local title=widget(panel,"TextButton","zero | JJS Builder 0.1.5",14,10,406,34)
+local title=widget(panel,"TextButton","zero | JJS Builder 0.1.6",14,10,406,34)
 title.BackgroundTransparency=1
 local minimizeButton=widget(panel,"TextButton","—",436,10,36,34)
 local closeButton=widget(panel,"TextButton","×",478,10,36,34)
@@ -1007,7 +1040,7 @@ local function send(args,beforeSend)
     remote:FireServer(table.unpack(args,1,args.n))
     if state.job then state.job.Commands=state.job.Commands+1 end
 end
-local function apply(label,args,predicate)
+local function apply(label,args,predicate,allowUnconfirmed)
     local selected=args[2]
     state.job.LastCommand={Label=label,Command=args[1],Property=args[1]=="LogicProp"and args[3]or nil,SelectionCount=type(selected)=="table"and #selected or 0}
     local already,correct=pcall(predicate)
@@ -1034,6 +1067,9 @@ local function apply(label,args,predicate)
         state.job.AdaptiveDelay=math.min(0.5,math.max(0.05,state.job.AdaptiveDelay*2))
         state.job.Retries=state.job.Retries+1
         log(label..": нет подтверждения; замедление и повтор "..(attempt+1))
+    end
+    if allowUnconfirmed and args[1]=="LogicProp"then
+        return false,{Reason="Server did not confirm property after bounded retries",Mismatch=state.job.LastMismatch}
     end
     error(label..": сервер не подтвердил изменение")
 end
@@ -1115,6 +1151,11 @@ local function candidates()
     for _,p in ipairs(logicRoot:GetChildren())do if p:IsA("BasePart")then result[#result+1]={Part=p,Kind="logic",ClassName=p.ClassName,Name=p.Name,Tag=p:GetAttribute("ZeroJJSBuildSlot")}end end
     return result
 end
+local function logicRead(p,plan)
+    if plan.SoundProperty then local s=sound(p);return s and pack(s[plan.SoundProperty])end
+    if plan.Destination then local d=p:FindFirstChild("Dest");return d and pack(d.CFrame)end
+    return pack(p:GetAttribute(plan.Attribute))
+end
 local Reconcile=makeReconcile({
     cf=cf,vec=vec,color=color,pack=pack,gate=gate,apply=apply,progress=progress,live=live,
     compress=function(s)return codec.to_zstd(s)end,
@@ -1129,11 +1170,7 @@ local Reconcile=makeReconcile({
         if key=="Breakable"then return p:IsDescendantOf(destructRoot)end
         return p[key]
     end,
-    logicRead=function(p,plan)
-        if plan.SoundProperty then local s=sound(p);return s and pack(s[plan.SoundProperty])end
-        if plan.Destination then local d=p:FindFirstChild("Dest");return d and pack(d.CFrame)end
-        return pack(p:GetAttribute(plan.Attribute))
-    end,
+    logicRead=logicRead,
 },Logic)
 local function acquire(requests)
     if not state.acquireMatches then return createMany(requests)end
@@ -1180,7 +1217,12 @@ local Transfer=makeTransfer({
         state.job.SkippedSettings=plan.SkippedSettings
         progress("Пропуск: "..plan.SkippedParts.." деталей, "..plan.SkippedDecals.." декалей, "..plan.SkippedSettings.." настроек",0,plan.Parts)
     end,
-    poseMatches=poseMatches,logicMatches=logicMatches,verifyReferences=references,
+    poseMatches=poseMatches,logicMatches=logicMatches,logicRead=logicRead,live=live,verifyReferences=references,
+    skipped=function(entry,total)
+        state.job.SkippedSettings=total;state.job.LastSkippedSetting=entry
+        log("Пропуск настройки: "..entry.Name.." #"..entry.Index.." / "..entry.Command..". Продолжаю остальные настройки.")
+        checkpoint(true)
+    end,
     isBreakable=function(p)return p:IsDescendantOf(destructRoot)end,
     decalMatches=function(p,d)
         for _,v in ipairs(p:GetChildren())do
@@ -1326,7 +1368,7 @@ local function run(label,fn,isBuild)
     state.busy,state.cancel,state.paused=true,false,false
     Journal.Deactivate();state.acquireMatches=nil;state.settingsOnly=false;state.reusedParts={}
     state.job={Format="ZeroJJSReportV1",Operation=label,PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,StartedAt=os.time(),PausedSeconds=0,Commands=0,Retries=0,AdaptiveDelay=config.Delay,Success=false,OwnedAtStart=#state.created}
-    state.job.AppVersion="0.1.5";Memory.Sample(true)
+    state.job.AppVersion="0.1.6";Memory.Sample(true)
     local started=os.clock()
     task.spawn(function()
         local ok,result=pcall(fn)
@@ -1547,7 +1589,7 @@ connect(saveButton.MouseButton1Click,function()run("Сохранение",functi
     local data=snapshot()
     local restorable,restoreError=pcall(Transfer.Validate,data)
     local partialOK,partialPlan=pcall(function()local _,plan=Transfer.Validate(data,{SkipUnsupportedParts=true});return plan end)
-    data.ExporterVersion="0.1.5"
+    data.ExporterVersion="0.1.6"
     data.RestoreValidation={Pass=restorable,Error=not restorable and tostring(restoreError)or nil}
     data.PartialRestoreValidation={Pass=partialOK,Skipped=partialOK and partialPlan.Skipped or nil,Error=not partialOK and tostring(partialPlan)or nil}
     local name=saveName.Text:match("^%s*(.-)%s*$")
