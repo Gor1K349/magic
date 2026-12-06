@@ -18,7 +18,7 @@ local function widget(class,text,y,height)
     w.BackgroundColor3=Color3.fromRGB(43,68,59);w.TextColor3=Color3.new(1,1,1)
     w.Font=Enum.Font.Gotham;w.TextSize=14;w.TextWrapped=true;w.Text=text;w.Parent=panel;return w
 end
-widget("TextLabel","zero | Workshop: контроллер 0.2.0",10,30)
+widget("TextLabel","zero | Workshop: контроллер 0.2.1",10,30)
 local export=widget("TextButton","Сохранить диагностику контроллера",50,42)
 local hint=widget("TextLabel","Оставь мувсет применённым. Сохранится клиентский WorkshopController, если Potassium поддерживает decompile, и данные Moveset/CustomChar. Повторно применять мувсет не нужно.",102,90)
 local close=widget("TextButton","Закрыть",205,32)
@@ -37,7 +37,7 @@ local function at(root,...)
     return root
 end
 local function collect()
-    local report={Format="ZeroJJSWorkshopControllerV1",Version="0.2.0",PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,
+    local report={Format="ZeroJJSWorkshopControllerV1",Version="0.2.1",PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,
         Time=os.time(),LimitsDisabled=true,Passive=true,Hooks=false,Roots={},Warnings={},Clipped=false,SourceStatus="not-attempted"}
     local function pack(value)
         local kind=typeof(value)
@@ -82,7 +82,7 @@ local function collect()
         {"CharacterCustomM1",at(character,"CustomM1")},
         {"LogicCustomChar",at(workspace,"LogicData","CustomChar")},
         {"Remotes",at(RS,"Remotes")},
-        {"KnitServices",at(RS,"Packages","Knit","Services")},
+        {"WorkshopService",at(RS,"Knit","Knit","Services","WorkshopService")},
         {"WorkshopUI",at(playerGui,"Menus","Group","Workshop")},
     }
     for _,target in ipairs(targets) do

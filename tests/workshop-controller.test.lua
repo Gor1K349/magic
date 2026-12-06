@@ -74,6 +74,11 @@ local controllers=object("Folder","Controllers",scripts)
 local controller=object("ModuleScript","WorkshopController",controllers)
 local remotes=object("Folder","Remotes",rs)
 object("RemoteEvent","Workshop",remotes)
+local knit=object("Folder","Knit",rs)
+local knitInner=object("Folder","Knit",knit)
+local services=object("Folder","Services",knitInner)
+local workshopService=object("Folder","WorkshopService",services)
+object("RemoteEvent","DataLoad",workshopService)
 local guidCounter=0
 function Http:GenerateGUID() guidCounter=guidCounter+1;return string.format("%08d-unique",guidCounter) end
 local largeSource="-- client controller\n"..string.rep("x",2*1024*1024+100)
@@ -98,6 +103,11 @@ local found=false;for _,r in ipairs(report.Roots) do if r.Name=="Remotes" then
     assert(r.Found and #r.Records==2 and r.Records[2].Class=="RemoteEvent");found=true
 end end
 assert(found)
+local workshopFound=false
+for _,r in ipairs(report.Roots) do if r.Name=="WorkshopService" then
+    assert(r.Found and #r.Records==2 and r.Records[2].Name=="DataLoad");workshopFound=true
+end end
+assert(workshopFound,"must find the service at the path observed in the live trace")
 buttons[2].MouseButton1Click:Fire();assert(state.closed)
 -- Old root and source caps are removed; later roots still get scanned.
 local moveset=object("Folder","Moveset",character)

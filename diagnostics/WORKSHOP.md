@@ -94,7 +94,7 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/Gor1K349/magic/main/d
 не требуется. Файл содержит текст только PlayerScripts.Controllers.WorkshopController,
 если Potassium предоставляет decompile, и полные деревья Character.Moveset,
 Character.CustomChar, Character.CustomM1, LogicData.CustomChar, RS.Remotes,
-RS.Packages.Knit.Services, Menus.Group.Workshop. Весь RS.Utils не обходится.
+RS.Knit.Knit.Services.WorkshopService, Menus.Group.Workshop. Весь RS.Utils не обходится.
 
 SourceStatus=returned-text означает получение строки от decompile; точность
 восстановления исходника ещё требуется проверить. Если функции нет или она
