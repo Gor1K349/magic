@@ -1,8 +1,7 @@
 -- Read-only Workshop before/after probe. No hooks, remote calls or game mutations.
 -- Instance APIs: https://create.roblox.com/docs/reference/engine/classes/Instance
 -- Potassium readfile/writefile are executor extensions, verified only by live test.
-local VERSION="0.1.0"
-local LIMIT={Nodes=16000,Records=1500,String=1048576,Bytes=8388608,Depth=64}
+local VERSION="0.2.0"
 assert(game.PlaceId==9391468976,"zero: открой Jujutsu Shenanigans")
 assert(type(writefile)=="function" and type(readfile)=="function","zero: нужны writefile/readfile")
 local env=type(getgenv)=="function" and getgenv() or _G
@@ -53,8 +52,7 @@ local function identity(object)
 end
 local function path(object)
     local result={}
-    for _=1,128 do
-        if not object or object==game then break end
+    while object and object~=game do
         table.insert(result,1,object.Name);object=object.Parent
     end
     return table.concat(result,".")
@@ -73,13 +71,12 @@ local function capture()
             return {Type="nonfinite",Value=value~=value and "nan" or (value>0 and "inf" or "-inf")}
         end
         if kind=="string" then
-            local allowed=math.max(0,math.min(#value,LIMIT.String,LIMIT.Bytes-out.StringBytes))
+            local allowed=#value
             out.StringBytes=out.StringBytes+allowed
             local ok,length=pcall(utf8.len,value)
             if allowed==#value and ok and length then return value end
             local bytes={};for i=1,allowed do bytes[i]=string.byte(value,i) end
-            if allowed<#value then out.Clipped=true end
-            return {Type="bytes",Bytes=bytes,ByteLength=#value,Truncated=allowed<#value}
+                        return {Type="bytes",Bytes=bytes,ByteLength=#value,Truncated=allowed<#value}
         end
         if kind=="Instance" then return {Type=kind,Id=identity(value),Class=value.ClassName,Path=pack(path(value))} end
         if kind=="CFrame" or kind=="Vector3" or kind=="Color3" then
@@ -97,18 +94,17 @@ local function capture()
         local attrs=object:GetAttributes()
         local selected=broad or context or attrs.Dict~=nil or attrs.MoveName~=nil or attrs.MoveNameFt~=nil
         if object:IsA("RemoteEvent") or object:IsA("RemoteFunction") then
-            if #out.Remotes<512 then out.Remotes[#out.Remotes+1]={Path=pack(path(object)),Class=object.ClassName} else out.Clipped=true end
+            out.Remotes[#out.Remotes+1]={Path=pack(path(object)),Class=object.ClassName}
         end
         if object:IsA("ModuleScript") and context then
-            if #out.Modules<256 then out.Modules[#out.Modules+1]=pack(path(object)) else out.Clipped=true end
+            out.Modules[#out.Modules+1]=pack(path(object))
         end
         local valueObject=object:IsA("ValueBase")
         if not selected or (next(attrs)==nil and not valueObject and not object:IsA("Tool")) then return end
-        if count>=LIMIT.Records then out.Clipped=true;return end
         local row={Id=identity(object),Path=pack(path(object)),Class=object.ClassName,Name=pack(object.Name),Attributes={}}
         for key,value in pairs(attrs) do
             row.Attributes[key]=pack(value)
-            if key=="Dict" and type(value)=="string" and #value<=LIMIT.String then
+            if key=="Dict" and type(value)=="string" then
                 local ok,decoded=pcall(Http.JSONDecode,Http,value)
                 row.DictIsJSONTable=ok and type(decoded)=="table"
                 row.DictByteLength=#value
@@ -125,7 +121,6 @@ local function capture()
             if session.closed then error("Окно закрыто; снимок отменён") end
             local node=table.remove(stack);local object=node.Object
             if not visited[object] and object~=gui then
-                if out.Nodes>=LIMIT.Nodes then out.Clipped=true;warning("Node limit reached");return end
                 visited[object]=true;out.Nodes=out.Nodes+1
                 local context=node.Context or relevant(object.Name)
                 local inUI=node.UI or ui or object==playerGui
@@ -133,11 +128,7 @@ local function capture()
                 local ok,err=pcall(record,object,broad and not inUI,context)
                 if not ok then warning(tostring(err)) end
                 local children=object:GetChildren()
-                if node.Depth>=LIMIT.Depth then
-                    if #children>0 then out.Clipped=true end
-                else
-                    for i=#children,1,-1 do stack[#stack+1]={Object=children[i],Context=context,UI=inUI,Depth=node.Depth+1} end
-                end
+                for i=#children,1,-1 do stack[#stack+1]={Object=children[i],Context=context,UI=inUI,Depth=node.Depth+1} end
                 if out.Nodes%150==0 then task.wait() end
             end
         end
@@ -192,7 +183,7 @@ session.connections[#session.connections+1]=beforeButton.MouseButton1Click:Conne
     assert(not session.before or session.saved,"Предыдущая пара ещё не сохранена. Нажми 2 или перезапусти диагностику.")
     status("Снимок ДО...")
     session.before=capture();session.saved=nil;session.pending=nil
-    status("Снимок ДО готов. Примени ОДИН мувсет из Workshop, подожди 3 секунды и нажми 2."..(session.before.Clipped and " Есть ограничения объёма; они будут отмечены в отчёте." or ""))
+    status("Снимок ДО готов. Примени ОДИН мувсет из Workshop, подожди 3 секунды и нажми 2."..(session.before.Clipped and " Есть неполные данные; проверь отчёт." or ""))
 end))
 session.connections[#session.connections+1]=afterButton.MouseButton1Click:Connect(protected(function()
     assert(session.before,"Сначала нажми 1 ДО применения мувсета")
@@ -202,7 +193,7 @@ session.connections[#session.connections+1]=afterButton.MouseButton1Click:Connec
         local after=capture()
         local report={Format="ZeroJJSWorkshopProbeV1",Version=VERSION,PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,
             ExpectedPlaceVersion=3695,Passive=true,Hooks=false,Before=session.before,After=after,Changes=delta(session.before,after),
-            Notes="Client-visible snapshots only. Dict JSON is data, not proven Workshop share code. Snapshots are not atomic."}
+            LimitsDisabled=true,Notes="Client-visible snapshots only. Dict JSON is data, not proven Workshop share code. Snapshots are not atomic."}
         local raw=Http:JSONEncode(report)
         local name="zero_jjs_workshop_probe_"..os.time().."_"..Http:GenerateGUID(false):sub(1,8)..".json"
         session.pending={Raw=raw,Name=name,Changes=#report.Changes,Clipped=report.Before.Clipped or report.After.Clipped}

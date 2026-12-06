@@ -72,7 +72,8 @@ local probe=environment.ZeroJJSWorkshopProbe
 assert(probe.before and not probe.before.Clipped)
 local id=probe.ids[move];assert(id~=probe.ids[duplicate],"same paths need distinct ids")
 for _,r in ipairs(probe.before.Records) do assert(r.Id~=probe.ids[privateText],"unrelated GUI must be excluded") end
-move.Attributes.Dict='{"skill":[3,4]}'
+local largeDict='{"skill":"'..string.rep("x",1048576+100)..'"}'
+move.Attributes.Dict=largeDict
 move.Attributes.Key=nil
 move.Attributes.Binary=string.char(255,0,254)
 move.Attributes.Infinite=math.huge
@@ -86,17 +87,25 @@ assert(probe.saved==pendingName and readfile(pendingName)==probe.pending.Raw)
 local report=Http:JSONDecode(readfile(pendingName))
 assert(report.Format=="ZeroJJSWorkshopProbeV1" and report.Passive and report.Hooks==false)
 local row;for _,r in ipairs(report.After.Records) do if r.Id==id then row=r end end
-assert(row.Attributes.Dict=='{"skill":[3,4]}' and row.DictIsJSONTable,"Dict exact; retry must not resnapshot")
+assert(row.Attributes.Dict==largeDict and row.DictIsJSONTable,"Dict exact; retry must not resnapshot")
 assert(row.Attributes.Binary.Type=="bytes" and row.Attributes.Binary.Bytes[1]==255 and not row.Attributes.Binary.Truncated)
 assert(row.Attributes.Infinite.Value=="inf")
 local changed=false
 for _,c in ipairs(report.Changes) do if c.Id==id and c.Kind=="changed" then changed=true end end
 assert(changed)
 buttons[3].MouseButton1Click:Fire();assert(probe.closed and environment.ZeroJJSWorkshopProbe==nil)
--- Count cap is explicit, never a silent claim of a complete capture.
+-- Old record and string caps are removed: preserve the whole snapshot.
 for i=1,1510 do local p=object("Part","Moveset",logic);p.Attributes={MoveName="test"} end
+local utils=object("Folder","Utils",rs)
+for i=1,16500 do object("Folder","Effect"..i,utils) end
+local tail=object("StringValue","WorkshopTail",rs);tail.Value="must survive node count"
 assert(loadfile(arg[1] or "diagnostics/workshop_probe.luau"))()
 buttons[4].MouseButton1Click:Fire()
-assert(environment.ZeroJJSWorkshopProbe.before.Clipped)
+assert(not environment.ZeroJJSWorkshopProbe.before.Clipped)
+assert(#environment.ZeroJJSWorkshopProbe.before.Records>1500)
+assert(environment.ZeroJJSWorkshopProbe.before.Nodes>16000)
+local tailFound=false
+for _,record in ipairs(environment.ZeroJJSWorkshopProbe.before.Records) do if record.Value=="must survive node count" then tailFound=true end end
+assert(tailFound,"must reach records beyond former node cap")
 environment.ZeroJJSWorkshopProbe.close()
-print("PASS Workshop model: baseline, exact Dict, identities, GUI filtering, binary, nonfinite, retry, limits, cleanup")
+print("PASS Workshop model: baseline, exact Dict, identities, GUI filtering, binary, nonfinite, retry, unlimited records and Dict, cleanup")
