@@ -30,7 +30,7 @@ local function widget(class,text,x,y,w,h)
     if class=="TextBox" then o.ClearTextOnFocus=false end
     return o
 end
-widget("TextLabel","zero | Запись по слотам 0.2 — частичная реконструкция",10,8,550,30)
+widget("TextLabel","zero | Запись по слотам 0.2.1 — частичная реконструкция",10,8,550,30)
 local phaseButton=widget("TextButton","Фаза: обычная",10,45,270,32)
 local kindButton=widget("TextButton","Тип: навык",290,45,270,32)
 widget("TextLabel","Номер слота",10,82,110,24)
@@ -129,7 +129,7 @@ local function capture(kind,actor,data,effect,channel,context)
     if kind=="LOOK" and context and context[3]~=nil and context[3]~=player.Character then
         issue(take,"LOOK: внешняя цель сохранена, но её выбор не восстановлен");return
     end
-    local node,reason,rewrite=Core.node(kind,data,effect)
+    local node,reason,rewrite=Core.node(kind,data,effect,true)
     if node then
         take.Rows[#take.Rows+1]={Time=time,Order=#take.Raw,Node=node}
         if kind=="VISUAL" then take.Counts.DecodedFX=(take.Counts.DecodedFX or 0)+1 end
@@ -367,7 +367,7 @@ function state.save()
     assert(#state.takes+#state.discarded>0,"Нет дублей")
     state.saved=false
     state.fileBase=state.fileBase or("zero_jjs_session_"..os.time().."_"..Http:GenerateGUID(false):gsub("[^%w]",""))
-    local report={Format="ZeroJJSSegmentedRecordingV1",Version="0.2.0",PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,
+    local report={Format="ZeroJJSSegmentedRecordingV1",Version="0.2.1",PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,
         OriginalMovesetRecovered=false,GameplayRecovered=false,NeedsReconnect=state.needsReconnect or false,
         Takes=state.takes,Discarded=state.discarded,Conversion=state.report,OutgoingRequests=0}
     exactWrite(state.fileBase..".json",Http:JSONEncode(report))

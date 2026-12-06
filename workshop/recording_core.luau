@@ -63,7 +63,7 @@ end
 function Core.slotId(meta)
     return meta.Kind..":"..meta.Phase..":"..((meta.Kind=="SKILL" or meta.Kind=="MELEE") and tostring(meta.Key) or "-")
 end
-function Core.node(kind,data,effect)
+function Core.node(kind,data,effect,resolvedSelf)
     if type(data)~="table" or not fields[kind] then return nil,"Нет таблицы параметров" end
     if data.K_NAME and data.K_NAME~=kind then return nil,"Тип параметров не совпал с каналом" end
     if kind=="LOOK" then
@@ -73,8 +73,13 @@ function Core.node(kind,data,effect)
     -- BuilderFX receives an already resolved actor; it does not read PROJECTILE TAG.
     -- Only the literal nil sentinel on a self-anchored decoded VISUAL is normalised.
     local nilTag=kind=="VISUAL" and data["PROJECTILE TAG"]=="nil" and data.RELATIVE==nil
+    -- customSFX/customParticle use the actor supplied by CustomService and do
+    -- not resolve PROJECTILE TAG again. Only the recorder's verified self actor
+    -- may opt in. A tag on a projectile actor still cannot become a body effect.
+    local resolvedTag=resolvedSelf==true and (kind=="PARTICLE" or kind=="SFX")
+        and type(data["PROJECTILE TAG"])=="string" and data["PROJECTILE TAG"]~="" and data.RELATIVE==nil
     if kind=="VISUAL" and data.RELATIVE~=nil then return nil,"Отдельная runtime-точка RELATIVE не восстановлена" end
-    if data["PROJECTILE TAG"] and data["PROJECTILE TAG"]~="" and not nilTag then return nil,"Ссылка на незаписанный снаряд" end
+    if data["PROJECTILE TAG"] and data["PROJECTILE TAG"]~="" and not nilTag and not resolvedTag then return nil,"Ссылка на незаписанный снаряд" end
     local out={K_NAME=kind};local count=0
     for key in pairs(fields[kind]) do
         local value=data[key]
@@ -83,7 +88,7 @@ function Core.node(kind,data,effect)
             out[key]=value;count=count+1
         end
     end
-    if nilTag then out["PROJECTILE TAG"]=nil end
+    if nilTag or resolvedTag then out["PROJECTILE TAG"]=nil end
     if kind=="SFX" and type(out.ID)~="string" and not finite(out.ID) then return nil,"Нет ID звука" end
     if kind=="PARTICLE" and not out.CANCEL and out.TEXTURE==nil then return nil,"Нет текстуры частиц" end
     if kind=="VISUAL" then
@@ -98,6 +103,7 @@ function Core.node(kind,data,effect)
     local warnings={}
     if kind=="LOOK" then warnings[#warnings+1]="LOOK: TIME взят из пакета; досрочное удаление runtime-объекта не воспроизведено" end
     if nilTag then warnings[#warnings+1]='Строковый PROJECTILE TAG="nil" удалён из декодированного VISUAL без RELATIVE' end
+    if resolvedTag then warnings[#warnings+1]="PROJECTILE TAG удалён только из SFX/PARTICLE с подтверждённым собственным actor; исходный снаряд этим не восстановлен" end
     if rewrite then warnings[#warnings+1]="LAST HIT — окно выбора цели; история попаданий не восстановлена, используется записанный персонаж" end
     return out,nil,#warnings>0 and table.concat(warnings,"; ") or nil
 end

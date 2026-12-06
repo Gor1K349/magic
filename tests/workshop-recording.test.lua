@@ -36,6 +36,13 @@ local sentinel={TIME=1,TEXTURE=999,["PROJECTILE TAG"]="nil"}
 local normalised,_,note=Core.node("VISUAL",sentinel,"Mesh")
 assert(normalised and not normalised["PROJECTILE TAG"] and note and sentinel["PROJECTILE TAG"]=="nil")
 assert(not Core.node("PARTICLE",{TEXTURE=123,["PROJECTILE TAG"]="nil"}),"particle sentinel remains unverified")
+local tagged={TEXTURE=123,["BODY PART"]="Right Arm",["PROJECTILE TAG"]="HP"}
+assert(not Core.node("PARTICLE",tagged),"unresolved projectile tags must still be rejected")
+local bodyParticle=assert(Core.node("PARTICLE",tagged,nil,true))
+assert(bodyParticle.TEXTURE==123 and bodyParticle["BODY PART"]=="Right Arm" and not bodyParticle["PROJECTILE TAG"])
+assert(tagged["PROJECTILE TAG"]=="HP","normalisation must not change the recorded packet")
+assert(Core.node("SFX",{ID=123,["PROJECTILE TAG"]="HP"},nil,true))
+assert(not Core.node("PARTICLE",{TEXTURE=123,["PROJECTILE TAG"]="HP",RELATIVE={}},nil,true))
 assert(not Core.node("VISUAL",{TIME=1,TEXTURE=999,RELATIVE={}},"Mesh"),"runtime anchors must not be silently lost")
 local nativeItems={{"EFFECT",3,"Mesh"},{"TIME",2,1},{"PROJECTILE TAG",3,nil},{"CAN COLLIDE",1,true}}
 local schema=assert(Core.fxSchema(nativeItems))
