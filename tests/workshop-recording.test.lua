@@ -32,10 +32,24 @@ assert(not Core.node("VISUAL",{EFFECT="Camera",TIME=1},"Mesh"))
 assert(not Core.node("VISUAL",{TIME=1,["PROJECTILE TAG"]="Blue"},"Mesh"))
 local visual=Core.node("VISUAL",{TIME=1,TEXTURE=999,SIZE=2,["BODY PART"]="Head"},"Mesh")
 assert(visual and visual.EFFECT=="Mesh" and visual.TEXTURE==999)
+local sentinel={TIME=1,TEXTURE=999,["PROJECTILE TAG"]="nil"}
+local normalised,_,note=Core.node("VISUAL",sentinel,"Mesh")
+assert(normalised and not normalised["PROJECTILE TAG"] and note and sentinel["PROJECTILE TAG"]=="nil")
+assert(not Core.node("PARTICLE",{TEXTURE=123,["PROJECTILE TAG"]="nil"}),"particle sentinel remains unverified")
+assert(not Core.node("VISUAL",{TIME=1,TEXTURE=999,RELATIVE={}},"Mesh"),"runtime anchors must not be silently lost")
 local spawn=take(7,"SPAWN","BOTH",1,"Spawn")
 local spawnOut=Core.build({spawn},encode)
 local spawnDef=definitions[tonumber(spawnOut[1].DATA)]
 assert(spawnOut[1].KEY==100 and spawnDef.Prop.USE and spawnDef.Prop.AWK and spawnDef.Prop.AWK2)
+local sharedOut=Core.build({take(8,"SKILL","BOTH",1,"Shared")},encode)
+local sharedDef=definitions[tonumber(sharedOut[1].DATA)]
+assert(not sharedDef.Prop.AWK and not sharedDef.Prop.AWK2 and sharedOut[1]["TOOL TIP"]=="")
+-- This eligibility rule is independently taken from native ToolController.
+local function nativeVisible(prop,inUlt) return not(prop.AWK and inUlt or prop.AWK2 and not inUlt) end
+assert(nativeVisible(normal.Prop,false) and not nativeVisible(normal.Prop,true))
+assert(not nativeVisible(awake.Prop,false) and nativeVisible(awake.Prop,true))
+assert(nativeVisible(sharedDef.Prop,false) and nativeVisible(sharedDef.Prop,true))
+assert(not nativeVisible(spawnDef.Prop,false) and not nativeVisible(spawnDef.Prop,true))
 local conflict=take(8,"SKILL","BOTH",1,"Conflict")
 assert(not pcall(Core.build,{takes[2],conflict},encode),"shared and base slots must not overlap")
 local empty=take(9,"SKILL","BASE",1,"Empty");empty.Rows={}

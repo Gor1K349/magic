@@ -34,7 +34,11 @@ end
 function Core.node(kind,data,effect)
     if type(data)~="table" or not fields[kind] then return nil,"Нет таблицы параметров" end
     if data.K_NAME and data.K_NAME~=kind then return nil,"Тип параметров не совпал с каналом" end
-    if data["PROJECTILE TAG"] and data["PROJECTILE TAG"]~="" then return nil,"Ссылка на незаписанный снаряд" end
+    -- BuilderFX receives an already resolved actor; it does not read PROJECTILE TAG.
+    -- Only the literal nil sentinel on a self-anchored decoded VISUAL is normalised.
+    local nilTag=kind=="VISUAL" and data["PROJECTILE TAG"]=="nil" and data.RELATIVE==nil
+    if kind=="VISUAL" and data.RELATIVE~=nil then return nil,"Отдельная runtime-точка RELATIVE не восстановлена" end
+    if data["PROJECTILE TAG"] and data["PROJECTILE TAG"]~="" and not nilTag then return nil,"Ссылка на незаписанный снаряд" end
     local out={K_NAME=kind};local count=0
     for key in pairs(fields[kind]) do
         local value=data[key]
@@ -43,6 +47,7 @@ function Core.node(kind,data,effect)
             out[key]=value;count=count+1
         end
     end
+    if nilTag then out["PROJECTILE TAG"]=nil end
     if kind=="SFX" and type(out.ID)~="string" and not finite(out.ID) then return nil,"Нет ID звука" end
     if kind=="PARTICLE" and not out.CANCEL and out.TEXTURE==nil then return nil,"Нет текстуры частиц" end
     if kind=="VISUAL" then
@@ -50,10 +55,14 @@ function Core.node(kind,data,effect)
         if out.EFFECT and out.EFFECT~=effect then return nil,"Имя функции и EFFECT не совпали" end
         out.EFFECT=effect
     end
-    -- Runtime hit references cannot be reused as SkillBuilder branch targets.
+    -- Native SkillDefault defines LAST HIT as a lookback window in seconds.
+    -- The original hit history is absent; this replay uses its recorded self actor.
     local rewrite=out["LAST HIT"]~=nil and out["LAST HIT"]~=-1
     out["LAST HIT"]=-1
-    return out,nil,rewrite and "LAST HIT заменён на -1; ветка попадания отсутствует" or nil
+    local warnings={}
+    if nilTag then warnings[#warnings+1]='Строковый PROJECTILE TAG="nil" удалён из декодированного VISUAL без RELATIVE' end
+    if rewrite then warnings[#warnings+1]="LAST HIT — окно выбора цели; история попаданий не восстановлена, используется записанный персонаж" end
+    return out,nil,#warnings>0 and table.concat(warnings,"; ") or nil
 end
 function Core.build(takes,encode)
     local latest,order={},{}
@@ -79,7 +88,7 @@ function Core.build(takes,encode)
         end
     end
     local output,report={},{OriginalMovesetRecovered=false,GameplayRecovered=false,AnimationNodesRecovered=false,
-        PhaseFlagsSource="AWK/AWK2 from supplied native exports; live switching still requires verification",
+        PhaseFlagsSource="Native ToolController.ReturnKey/updateVisibility: AWK hides in ult, AWK2 hides outside ult; both flags hide always",
         TimingSource="First observed actor effect/animation; client receive clock, nearest 1/60 second",Slots={}}
     for _,id in ipairs(order) do
         local take=latest[id];local meta=take.Meta
@@ -103,13 +112,15 @@ function Core.build(takes,encode)
             line[#line+1]=node
         end
         local prop={}
-        if meta.Phase=="BASE" or meta.Phase=="BOTH" then prop.AWK=true end
-        if meta.Phase=="AWAKE" or meta.Phase=="BOTH" then prop.AWK2=true end
-        if meta.Kind=="SPAWN" then prop.USE=true end
+        if meta.Phase=="BASE" then prop.AWK=true end
+        if meta.Phase=="AWAKE" then prop.AWK2=true end
+        -- A shared visible skill uses neither restriction. A startup-only helper
+        -- uses both restrictions so it cannot occupy/select a normal input slot.
+        if meta.Kind=="SPAWN" then prop.USE=true;prop.AWK=true;prop.AWK2=true end
         local record={NAME=meta.Name,K_NAME=meta.Kind=="SPAWN" and "SKILL" or meta.Kind,
             DATA=encode({Req={},Line=line,Prop=prop})}
         if record.K_NAME=="SKILL" then
-            record.KEY=meta.Kind=="SPAWN" and 100 or meta.Key;record.ADD=false;record["TOOL TIP"]="Recorded reconstruction; gameplay not recovered"
+            record.KEY=meta.Kind=="SPAWN" and 100 or meta.Key;record.ADD=false;record["TOOL TIP"]=""
             record.COOLDOWN=meta.Cooldown
         elseif record.K_NAME=="SPECIAL" or record.K_NAME=="CHASE" then record.COOLDOWN=meta.Cooldown
         elseif record.K_NAME=="AWAKENING" then
