@@ -4,6 +4,19 @@ return function(D)
     local E = {}
     local PROFILE = {PlaceId=9391468976, PlaceVersion=3695, Format="ZeroPhysicalLogicV1"}
     E.Profile = PROFILE
+    -- Native Create names confirmed on place version 3695 by geometry trace.
+    local geometry={
+        Part={Name="Part",Shape="Block"},
+        SpawnLocation={Name="Spawn",Shape="Block"},
+        WedgePart={Name="Wedge"},
+        TrussPart={Name="Truss",TrussStyle="AlternatingSupports"},
+    }
+    function E.GeometrySpec(record)
+        local spec=geometry[record.ClassName]
+        if not spec or(record.Shape~=nil and record.Shape~=spec.Shape)then return nil,"no measured Create contract for this class/shape"end
+        if spec.TrussStyle and record.TrussStyle~=nil and record.TrussStyle~=spec.TrussStyle then return nil,"no observed setter for TrussStyle "..tostring(record.TrussStyle)end
+        return spec
+    end
     local common = {I=true, O=true}
     local map = {
         Not={}, Touch={}, And={DMG="Damage"}, XOR={DMG="Damage"},

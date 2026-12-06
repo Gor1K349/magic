@@ -4,7 +4,7 @@ return function(D,Logic)
     function R.Requests(data,shift,copyLogic,onlyLogic,geometry,logicBundle)
         local requests={}
         if not onlyLogic then
-            for i,p in ipairs(data.Parts)do if not geometry or geometry[i]then requests[#requests+1]={Key="g:"..i,Kind="geometry",Index=i,Name=p.ClassName=="SpawnLocation"and"Spawn"or"Part",ClassName=p.ClassName,CFrame=shift*D.cf(p.CFrame),Size=p.Size,Record=p}end end
+            for i,p in ipairs(data.Parts)do if not geometry or geometry[i]then requests[#requests+1]={Key="g:"..i,Kind="geometry",Index=i,Name=assert(Logic.GeometrySpec(p)).Name,ClassName=p.ClassName,CFrame=shift*D.cf(p.CFrame),Size=p.Size,Record=p}end end
         end
         local bundle=logicBundle or data.LogicBlocks
         if copyLogic and bundle then
@@ -95,6 +95,11 @@ return function(D,Logic)
             if m.Status~="Matched"then row(m,m.Status,nil,nil)
             elseif r.Kind=="geometry"then
                 local p=m.Part
+                if D.geometryMatches and not D.geometryMatches(p,r.Record)then
+                    local spec=assert(Logic.GeometrySpec(r.Record))
+                    row(m,"Class/Shape/Style",{ClassName=r.ClassName,Shape=spec.Shape,TrussStyle=r.Record.TrussStyle or spec.TrussStyle},D.geometryRead(p,"GeometryKind"))
+                    scan.Counts.Differences=scan.Counts.Differences+1
+                end
                 if not D.poseMatches(p,r.CFrame,r.Size)then
                     row(m,"Move",{CFrame=D.pack(r.CFrame),Size=r.Size},D.geometryRead(p,"Move"),{n=2,"Move",{{p,r.CFrame,D.vec(r.Size)}}},function()return D.poseMatches(p,r.CFrame,r.Size)end)
                 end

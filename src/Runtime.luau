@@ -1,4 +1,4 @@
--- zero JJS Builder 0.1.7; standalone, no upstream AutoBuilder code or UI library.
+-- zero JJS Builder 0.1.8; standalone, no upstream AutoBuilder code or UI library.
 local PROFILE={PlaceId=9391468976,PlaceVersion=3695,Timeout=8,RetryCount=2}
 local MODES={Normal={Delay=0.08,Window=1,Batch=1},Rapid={Delay=0.04,Window=2,Batch=16},Batch={Delay=0.03,Window=4,Batch=48}}
 assert(game.PlaceId==PROFILE.PlaceId,"zero: открой Jujutsu Shenanigans")
@@ -61,7 +61,7 @@ local function widget(parent,class,text,x,y,w,h)
     v.Text,v.TextWrapped,v.Parent=text,true,parent
     return v
 end
-local title=widget(panel,"TextButton","zero | JJS Builder 0.1.7",14,10,406,34)
+local title=widget(panel,"TextButton","zero | JJS Builder 0.1.8",14,10,406,34)
 title.BackgroundTransparency=1
 local minimizeButton=widget(panel,"TextButton","—",436,10,36,34)
 local closeButton=widget(panel,"TextButton","×",478,10,36,34)
@@ -213,6 +213,13 @@ local function apply(label,args,predicate,allowUnconfirmed)
 end
 local function poseMatches(p,pose,size)return p.Parent and cframeMatches(p.CFrame,pose)and(p.Size-vec(size)).Magnitude<0.025 end
 local function live(p)return p.Parent and(p:IsDescendantOf(coreRoot)or p:IsDescendantOf(destructRoot)or p.Parent==logicRoot)end
+local function geometryMatches(p,record)
+    local spec=Logic.GeometrySpec(record)
+    if not(p.Parent and spec and p.ClassName==record.ClassName)then return false end
+    if spec.Shape and p.Shape.Name~=spec.Shape then return false end
+    if spec.TrussStyle and p.Style.Name~=(record.TrussStyle or spec.TrussStyle)then return false end
+    return true
+end
 Journal=makeCheckpoint({
     placeId=game.PlaceId,placeVersion=game.PlaceVersion,jobId=game.JobId,
     token=function()return Http:GenerateGUID(false)end,now=os.time,
@@ -300,8 +307,9 @@ local Reconcile=makeReconcile({
     position=function(v)local p=v.Position;return {p.X,p.Y,p.Z}end,
     yield=function()task.wait()end,
     near=function(p,pose)return(p.Position-pose.Position).Magnitude<0.025 end,
-    poseMatches=poseMatches,logicMatches=logicMatches,
+    poseMatches=poseMatches,geometryMatches=geometryMatches,logicMatches=logicMatches,
     geometryRead=function(p,key)
+        if key=="GeometryKind"then return{ClassName=p.ClassName,Shape=(p:IsA("Part")or p:IsA("SpawnLocation"))and p.Shape.Name or nil,TrussStyle=p:IsA("TrussPart")and p.Style.Name or nil}end
         if key=="Move"then return {CFrame=components(p.CFrame),Size=pack(p.Size).values}end
         if key=="Color"then return pack(p.Color).values end
         if key=="Material"then return p.Material.Name end
@@ -352,10 +360,11 @@ local Transfer=makeTransfer({
     materialExists=function(name)return Enum.Material[name]~=nil end,
     preflight=function(plan)
         state.job.Skipped,state.job.SkippedParts,state.job.SkippedDecals=plan.Skipped,plan.SkippedParts,plan.SkippedDecals
+        state.job.GeometryDefaults=plan.GeometryDefaults
         state.job.SkippedSettings=plan.SkippedSettings
         progress("Пропуск: "..plan.SkippedParts.." деталей, "..plan.SkippedDecals.." декалей, "..plan.SkippedSettings.." настроек",0,plan.Parts)
     end,
-    poseMatches=poseMatches,logicMatches=logicMatches,logicRead=logicRead,live=live,verifyReferences=references,
+    poseMatches=poseMatches,geometryMatches=geometryMatches,logicMatches=logicMatches,logicRead=logicRead,live=live,verifyReferences=references,
     skipped=function(entry,total)
         state.job.SkippedSettings=total;state.job.LastSkippedSetting=entry
         log("Пропуск настройки: "..entry.Name.." #"..entry.Index.." / "..entry.Command..". Продолжаю остальные настройки.")
@@ -419,6 +428,7 @@ local function snapshot()
                 local rec={ClassName=p.ClassName,CFrame=components(p.CFrame),Size=pack(p.Size).values,Color=pack(p.Color).values,Material=p.Material.Name,Transparency=p.Transparency,Reflectance=p.Reflectance,CanCollide=p.CanCollide,CastShadow=p.CastShadow,Breakable=root==destructRoot}
                 if p:IsA("Part")then rec.Shape=p.Shape.Name end
                 if p:IsA("SpawnLocation")then rec.Neutral=p.Neutral;rec.Shape=p.Shape.Name end
+                if p:IsA("TrussPart")then rec.TrussStyle=p.Style.Name end
                 data.Parts[#data.Parts+1]=rec
                 for _,ch in ipairs(p:GetChildren())do
                     if ch:IsA("Decal")then data.Decals[#data.Decals+1]={PartIndex=#data.Parts,ClassName="Decal",Face=ch.Face.Name,Texture=ch.Texture,Transparency=ch.Transparency,Color3=pack(ch.Color3).values}end
@@ -515,7 +525,7 @@ local function run(label,fn,isBuild)
     state.busy,state.cancel,state.paused=true,false,false
     Journal.Deactivate();state.acquireMatches=nil;state.settingsOnly=false;state.reusedParts={}
     state.job={Format="ZeroJJSReportV1",Operation=label,PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,StartedAt=os.time(),PausedSeconds=0,Commands=0,Retries=0,AdaptiveDelay=config.Delay,Success=false,OwnedAtStart=#state.created}
-    state.job.AppVersion="0.1.7";Memory.Sample(true)
+    state.job.AppVersion="0.1.8";Memory.Sample(true)
     local started=os.clock()
     task.spawn(function()
         local ok,result=pcall(fn)
@@ -528,7 +538,7 @@ local function run(label,fn,isBuild)
                 end
                 log("Сохранено: "..result.File..note)
             elseif type(result)=="table"and result.Loaded then
-                log("Загружено. К постройке деталей: "..result.Parts..". Пропуск: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей, "..result.SkippedSettings.." настроек.")
+                log("Загружено. К постройке деталей: "..result.Parts..". Пропуск: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей, "..result.SkippedSettings.." настроек."..(result.GeometryDefaults and #result.GeometryDefaults>0 and(" Штатный стиль Truss: "..#result.GeometryDefaults..".")or""))
             elseif type(result)=="table"and result.CompletedWithChanges then
                 state.job.Preserved=true;state.job.RequiresReview=true
                 log("Постройка создана. Расхождений при финальной проверке: "..#result.Changes..". Объекты сохранены."..(result.Partial and(" Пропущено настроек: "..result.SkippedSettings..".")or""))
@@ -729,7 +739,7 @@ connect(loadButton.MouseButton1Click,function()run("Загрузка",function()
     state.auditScan=nil;state.auditSelected={};auditRender()
     if data.ZeroNormalized then config.OriginalPosition=false;originalPosition.Text="[ ] Original Position"end
     preview()
-    return {Loaded=true,File=path,Parts=plan.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0,Skipped=plan.Skipped,SkippedParts=plan.SkippedParts,SkippedDecals=plan.SkippedDecals,SkippedSettings=plan.SkippedSettings}
+    return {Loaded=true,File=path,Parts=plan.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0,GeometryDefaults=plan.GeometryDefaults,Skipped=plan.Skipped,SkippedParts=plan.SkippedParts,SkippedDecals=plan.SkippedDecals,SkippedSettings=plan.SkippedSettings}
 end)end)
 connect(listButton.MouseButton1Click,idle(function()
     assert(type(listfiles)=="function","listfiles unavailable")
@@ -746,7 +756,7 @@ connect(saveButton.MouseButton1Click,function()run("Сохранение",functi
     gate()
     local partialOK,partialPlan=pcall(function()local _,plan=Transfer.Validate(data,{SkipUnsupportedParts=true,MaxObjects=config.MaxObjects});return plan end)
     gate()
-    data.ExporterVersion="0.1.7"
+    data.ExporterVersion="0.1.8"
     data.RestoreValidation={Pass=restorable,Error=not restorable and tostring(restoreError)or nil}
     data.PartialRestoreValidation={Pass=partialOK,Skipped=partialOK and partialPlan.Skipped or nil,Error=not partialOK and tostring(partialPlan)or nil}
     local name=saveName.Text:match("^%s*(.-)%s*$")

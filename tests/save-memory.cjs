@@ -125,6 +125,15 @@ config.SkipUnsupportedParts=true
 config.MaxObjects=113
 assert(not pcall(trigger),"Load ignored configured combined object limit")
 config.MaxObjects=0
+local truss={ClassName="TrussPart",CFrame={values={10,20,30,1,0,0,0,1,0,0,0,1}},Size={NativeType="Vector3",X=2,Y=7,Z=2},Color={NativeType="Color3",R=1,G=0,B=0},Material={Name="Plastic"},Style={Name="AlternatingSupports"},Transparency=0,Reflectance=0,CanCollide=true,CastShadow=true}
+function truss:IsA(class)return class=="BasePart"or class=="TrussPart"end
+function truss:GetChildren()return{}end
+coreRoot={GetDescendants=function()return{truss}end}
+saveTrigger()
+assert(result.Saved and result.Restorable and result.Parts==1)
+assert(DECODE(files[result.File]).Parts[1].TrussStyle=="AlternatingSupports")
+assert(DECODE(files[result.File]).Parts[1].Shape==nil)
+coreRoot=destructRoot
 -- Infinity is not silently allowed as an asset ID or mesh scale.
 local bad={Format="ZeroPhysicalLogicV1",Source={PlaceId=9391468976,PlaceVersion=3695},Blocks={{Name="Mesh",ClassName="Part",WorldCFrame={0,0,0,1,0,0,0,1,0,0,0,1},Size={1,1,1},Attributes={DMG=Logic.EncodeNumber(math.huge)}}}}
 assert(not pcall(Logic.Validate,bad))

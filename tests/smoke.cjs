@@ -37,6 +37,7 @@ function fromLua(index){
     }
 }
 const data=JSON.parse(fs.readFileSync(process.argv[2] || path.join(__dirname,'fixture.autov2'),'utf8'));
+push(JSON.parse(fs.readFileSync(path.join(__dirname,'geometry-3695.json'),'utf8')));lua.lua_setglobal(L,to_luastring('GEOMETRY'));
 // Cover captured editability fields absent from the older geometry-only save.
 for(let i=0;i<data.Parts.length;i++){
     data.Parts[i].Breakable=i<19;data.Parts[i].CastShadow=i%3!==0;
@@ -49,6 +50,8 @@ for(const[name,fn]of[['DECODE',s=>JSON.parse(s)],['ENCODE',v=>JSON.stringify(v)]
     lua.lua_setglobal(L,to_luastring(name));
 }
 const src=name=>fs.readFileSync(path.join(root,'src',name+'.luau'),'utf8');
+const runtime=src('Runtime');
+const geometryReadback=runtime.slice(runtime.indexOf('local function geometryMatches('),runtime.indexOf('Journal=makeCheckpoint('));
 const fixture=String.raw`
 local CF={};CF.__index=CF
 local function cf(v)return setmetatable({type="CFrame",values=v},CF)end
@@ -63,6 +66,7 @@ function CF.__mul(a,b)
 end
 local transform=cf({102,-35,7,0,0,-1,0,1,0,1,0,0})
 local Logic=PROFILE({decode=DECODE,compress=function(s)return "Z:"..s end,cf=cf,vec=function(v)return {type="Vector3",values=v}end})
+`+geometryReadback+String.raw`
 assert(not Logic.Equal(6494549693,6494549694),"Large numeric IDs were compared with a relative tolerance")
 local D,commands,parts,logic,nativeCalls={},0,{},{},{}
 D.cf=cf;D.vec=function(v)return{type="Vector3",values=v}end;D.color=function(v)return{type="Color3",values=v}end
@@ -408,6 +412,67 @@ assert(not pcall(T.Validate,regression,{SkipUnsupportedParts=true}),"Malformed c
 blocks[32].Attributes.I="001";blocks[32].Size[1]=0
 assert(not pcall(T.Validate,regression,{SkipUnsupportedParts=true}),"Invalid root size was silently accepted")
 D.apply=applyNormal
+-- Replay the measured geometry contract through the real transfer engine.
+do
+    local shapeData={UseWorldCoordinates=true,Parts={DECODE(ENCODE(GEOMETRY.Cases[1].Final)),DECODE(ENCODE(GEOMETRY.Cases[2].Final))},Decals={}}
+    local originalShapes=ENCODE(shapeData)
+    local constructorByName={}
+    for _,sample in ipairs(GEOMETRY.Cases)do constructorByName[sample.CreateName]=sample end
+    local objects,creates={},0
+    local nativeCreate=D.createMany
+    D.createMany=function(requests)
+        local result={}
+        for i,r in ipairs(requests)do
+            local sample=assert(constructorByName[r.Name],"Unmeasured geometry Create name: "..r.Name)
+            local v=r.CFrame.values
+            local p={Name=r.Name,ClassName=sample.ClassName,Parent=true,CFrame=cf({v[1],v[2],v[3],1,0,0,0,1,0,0,0,1}),Size=sample.InitialSize,Attributes={},Sound={},Events={}}
+            p.Style=sample.Final.TrussStyle and{Name=sample.Final.TrussStyle}or nil
+            result[i]=p;objects[r.SourceIndex]=p;creates=creates+1
+        end
+        return result
+    end
+    D.geometryMatches=geometryMatches
+    local built=T.Build(shapeData,transform,false)
+    assert(built.Success and built.Parts==2 and built.SkippedParts==0 and not built.Partial)
+    assert(objects[1].Name=="Wedge"and objects[1].ClassName=="WedgePart")
+    assert(objects[2].Name=="Truss"and objects[2].ClassName=="TrussPart"and objects[2].Style.Name=="AlternatingSupports")
+    assert(D.poseMatches(objects[1],transform*cf(shapeData.Parts[1].CFrame),shapeData.Parts[1].Size))
+    assert(D.poseMatches(objects[2],transform*cf(shapeData.Parts[2].CFrame),shapeData.Parts[2].Size))
+    assert(Logic.Equal(objects[2].Color.values,shapeData.Parts[2].Color))
+    local requests=reconciler.Requests(shapeData,transform,false,false)
+    assert(requests[1].Key=="g:1"and requests[1].Name=="Wedge"and requests[2].Name=="Truss")
+    local candidates={}
+    for _,p in ipairs(objects)do candidates[#candidates+1]={Part=p,Name=p.Name,ClassName=p.ClassName,Kind="geometry"}end
+    local oldRead=D.geometryRead
+    D.geometryRead=function(p,key)if key=="GeometryKind"then return{ClassName=p.ClassName,TrussStyle=p.Style and p.Style.Name}end;return oldRead(p,key)end
+    local before=commands
+    assert(reconciler.Scan(shapeData,transform,false,candidates).Counts.Differences==0 and commands==before)
+    objects[2].Style.Name="BridgeStyleSupports"
+    local drift=reconciler.Scan(shapeData,transform,false,candidates)
+    assert(drift.Counts.Differences==1 and drift.Rows[1].Property=="Class/Shape/Style"and not drift.Rows[1].Args and commands==before)
+    objects[2].Style.Name="AlternatingSupports"
+    -- Old archives lack Style; use the observed native default without editing them.
+    shapeData.Parts[2].TrussStyle=nil
+    local _,legacy=T.Validate(shapeData)
+    assert(#legacy.GeometryDefaults==1 and legacy.GeometryDefaults[1].Index==2 and legacy.SkippedParts==0)
+    objects[2]=nil
+    D.acquire=function(reqs)
+        local result={}
+        for i,r in ipairs(reqs)do result[i]=objects[r.SourceIndex]or D.createMany({r})[1]end
+        return result
+    end
+    assert(T.Build(shapeData,transform,false,{Resume=true}).Success and creates==3)
+    -- An unsupported style is not replaced silently or sent to an invented setter.
+    shapeData.Parts[2].TrussStyle="BridgeStyleSupports"
+    assert(not pcall(T.Validate,shapeData))
+    local _,unsupported=T.Validate(shapeData,{SkipUnsupportedParts=true})
+    assert(unsupported.SkippedParts==1 and unsupported.Geometry[1]and not unsupported.Geometry[2])
+    shapeData=DECODE(originalShapes)
+    local other={Name="Truss",ClassName="Part",CFrame=objects[2].CFrame,Size=objects[2].Size}
+    local missing=reconciler.Match({requests[2]},{{Part=other,Name=other.Name,ClassName=other.ClassName,Kind="geometry"}},{Records={["g:2"]={CFrame=shapeData.Parts[2].CFrame,Size=shapeData.Parts[2].Size}}})
+    assert(missing["g:2"].Status=="Unresolved","Wrong class was adopted or considered safe to recreate")
+    D.createMany=nativeCreate;D.acquire=nil;D.geometryMatches=nil;D.geometryRead=oldRead
+end
 -- Queue tests: bounded window, identical-position serialization, late/missing ack.
 local clock,listener,pending,owned,sends,windowMax=0,nil,{},{},0,0
 local disconnected,unacked=0,nil
@@ -448,7 +513,21 @@ assert(not pcall(queue,requests));assert(sends==0 and disconnected==4)
 cancelled=false;pending={};owned={};sends=0
 QD.owned=function(p)owned[#owned+1]=p;if #owned==3 then cancelled=true end end
 assert(not pcall(queue,unique));assert(#owned==4 and sends==4 and disconnected==5)
-return ENCODE({Success=true,Geometry=EXPECT.Parts,LogicBlocks=EXPECT.LogicBlocks,DictionaryByteExact=EXPECT.Dicts,BatchPropertyCommands=batchCommands,NormalPropertyCommands=normalCommands,QueueWindowMax=windowMax,CoincidentCreations="serialized",CreateRetryCount=0,RejectionPreflight=true,QueueCancellationCleanup=true,PartialBuildSkips=3,PartialDecalSkips=2,StableSourceIndices=true,PartialResumeOnlyMissing=true,PartialAuditNoWrites=true,Dummy32InfinityRegression=true,UnsupportedLogicSettingsSkipped=6,SettingsOnlyPreservesSkippedValue=true,FilteredLogicAudit=true,NativeShirtTimeoutSkippedPerTarget=true,ResumeSkipsWithoutDuplicateCreates=true,RuntimeDependencySkip=true,RequiredReferenceTimeoutFatal=true,Environment="Fengari Lua 5.3 with modeled server; not Roblox"})
+cancelled=false;missing=false;pending={};owned={};sends=0
+QD.owned=function(p)owned[#owned+1]=p end
+QD.matches=function(p,r)return p.Kind==r.Kind and p.Position==r.Position and p.ClassName==r.ClassName end
+QD.overlaps=function(a,b)return a.Kind==b.Kind and a.Position==b.Position and a.ClassName==b.ClassName end
+QD.create=function(r)
+    sends=sends+1;pending[#pending+1]={Due=clock+0.2,Request=r}
+    listener({Kind="geometry",Position=r.Position,ClassName="Part"})
+end
+QD.sleep=function()
+    clock=clock+0.05
+    for i=#pending,1,-1 do if pending[i].Due<=clock then local r=pending[i].Request;table.remove(pending,i);listener({Kind=r.Kind,Position=r.Position,ClassName=r.ClassName})end end
+end
+local mixed=queue({{Name="Wedge",Kind="geometry",ClassName="WedgePart",Position=100},{Name="Truss",Kind="geometry",ClassName="TrussPart",Position=100}})
+assert(#owned==2 and sends==2 and mixed[1].ClassName=="WedgePart"and mixed[2].ClassName=="TrussPart")
+return ENCODE({Success=true,Geometry=EXPECT.Parts,LogicBlocks=EXPECT.LogicBlocks,DictionaryByteExact=EXPECT.Dicts,BatchPropertyCommands=batchCommands,NormalPropertyCommands=normalCommands,QueueWindowMax=windowMax,CoincidentCreations="serialized",CreateRetryCount=0,RejectionPreflight=true,QueueCancellationCleanup=true,PartialBuildSkips=3,PartialDecalSkips=2,StableSourceIndices=true,PartialResumeOnlyMissing=true,PartialAuditNoWrites=true,Dummy32InfinityRegression=true,UnsupportedLogicSettingsSkipped=6,SettingsOnlyPreservesSkippedValue=true,FilteredLogicAudit=true,NativeShirtTimeoutSkippedPerTarget=true,ResumeSkipsWithoutDuplicateCreates=true,RuntimeDependencySkip=true,RequiredReferenceTimeoutFatal=true,MeasuredWedgeTrussContracts=true,ExactGeometryClasses=true,TrussStyleGuard=true,ShapeResumeOnlyMissing=true,WrongClassArrivalIgnored=true,Environment="Fengari Lua 5.3 with modeled server; not Roblox"})
 `;
 const code=`local PROFILE=(function()\n${src('LogicProfile')}\nend)()\nlocal QUEUE=(function()\n${src('CreateQueue')}\nend)()\nlocal TRANSFER=(function()\n${src('Transfer')}\nend)()\nlocal RECONCILE=(function()\n${src('Reconcile')}\nend)()\n${fixture}`;
 

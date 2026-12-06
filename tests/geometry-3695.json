@@ -1,0 +1,110 @@
+{
+  "Format": "ZeroJJSGeometryContractsV1",
+  "PlaceId": 9391468976,
+  "PlaceVersion": 3695,
+  "SourceRecording": "zero_jjs_geometry_trace_1796547757_748E3652.json",
+  "Positions": "Each record translated by its own Create origin; sizes, orientation and colors preserved",
+  "Cases": [
+    {
+      "ClassName": "WedgePart",
+      "CreateName": "Wedge",
+      "CreatePosition": [
+        0,
+        0,
+        0
+      ],
+      "InitialSize": [
+        4,
+        1.2000000476837158,
+        2
+      ],
+      "Final": {
+        "ClassName": "WedgePart",
+        "CFrame": [
+          0,
+          0,
+          -7,
+          1,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1
+        ],
+        "Size": [
+          4,
+          1.2000000476837158,
+          2
+        ],
+        "Color": [
+          0.7019608020782471,
+          0.5176470875740051,
+          1
+        ],
+        "Material": "Plastic",
+        "Transparency": 0,
+        "Reflectance": 0,
+        "CanCollide": true,
+        "CastShadow": true
+      },
+      "CreationDelaySeconds": 0.07692680000036489,
+      "MoveReadbackMatched": true,
+      "ColorReadbackMatched": true,
+      "SizeChangeObserved": false
+    },
+    {
+      "ClassName": "TrussPart",
+      "CreateName": "Truss",
+      "CreatePosition": [
+        0,
+        0,
+        0
+      ],
+      "InitialSize": [
+        2,
+        2,
+        2
+      ],
+      "Final": {
+        "ClassName": "TrussPart",
+        "CFrame": [
+          0,
+          3.5,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1
+        ],
+        "Size": [
+          2,
+          7,
+          2
+        ],
+        "Color": [
+          1,
+          0.2862745225429535,
+          0.41960784792900085
+        ],
+        "Material": "Plastic",
+        "Transparency": 0,
+        "Reflectance": 0,
+        "CanCollide": true,
+        "CastShadow": true,
+        "TrussStyle": "AlternatingSupports"
+      },
+      "CreationDelaySeconds": 0.09124960000190185,
+      "MoveReadbackMatched": true,
+      "ColorReadbackMatched": true,
+      "SizeChangeObserved": true
+    }
+  ]
+}

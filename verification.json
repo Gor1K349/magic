@@ -1,5 +1,5 @@
 {
-  "Version": "0.1.7",
+  "Version": "0.1.8",
   "Success": true,
   "Geometry": 528,
   "LogicBlocks": 1011,
@@ -24,7 +24,7 @@
   "Compilation": "Fengari 0.1.4 / Lua 5.3",
   "Environment": "Modeled server; not Roblox",
   "TargetExecutionVerified": false,
-  "ScriptSHA256": "6ee4a30fad604c1a2a472367bed6f36a368dd2fb344afca5e6e01804b64cad5b",
+  "ScriptSHA256": "41306757d02eb638a3ec9c273595f7b8db8ac9c63f0b902f8349ab078b153ee3",
   "CaptureUnusualDMGPreserved": true,
   "NonfiniteNumbersTaggedJSON": true,
   "UnsupportedRestoreRejectedBeforeCreate": true,
@@ -86,7 +86,36 @@
     "BoundedCapture": true,
     "HookOwnershipCleanup": true,
     "NoExtraNativeRequestsInModel": true,
-    "TargetExecutionVerified": false,
-    "CreationProfilePendingLiveTrace": true
-  }
+    "TargetExecutionVerified": true,
+    "CreationProfilePendingLiveTrace": false,
+    "ActualRecordingReceived": true
+  },
+  "NativeGeometryContracts": {
+    "PlaceVersion": 3695,
+    "WedgePart": "Wedge",
+    "TrussPart": "Truss",
+    "TrussDefaultStyle": "AlternatingSupports",
+    "LiveTraceObserved": true,
+    "FullBuilderExecutionVerified": false
+  },
+  "GeometryModel": {
+    "MeasuredCtorNames": true,
+    "ExactClasses": true,
+    "TrussStyleGuard": true,
+    "ResumeOnlyMissing": true,
+    "WrongClassArrivalIgnored": true,
+    "ReadonlyStyleDrift": true
+  },
+  "LargeArchivePreflight": {
+    "Geometry": 76850,
+    "LogicBlocks": 969,
+    "WedgePart": 1133,
+    "TrussPart": 26,
+    "SkippedParts": 0,
+    "SkippedSettings": 0,
+    "LegacyTrussDefaults": 26,
+    "RemoteCalls": 0,
+    "Environment": "Full validation in modeled VM; not target build"
+  },
+  "TrussStyleSavedExplicitly": true
 }

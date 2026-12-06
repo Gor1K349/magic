@@ -1,6 +1,6 @@
 {
   "name": "zero-jjs-builder",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "private": true,
   "description": "Standalone JJS map saver and verified build queue",
   "engines": {

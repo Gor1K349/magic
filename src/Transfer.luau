@@ -15,7 +15,7 @@ return function(D,Logic)
     end
     function T.Validate(data,options)
         options=options or{}
-        local plan={Geometry={},Decals={},Skipped={},SkippedParts=0,SkippedDecals=0,SkippedSettings=0,Parts=0}
+        local plan={Geometry={},GeometryDefaults={},Decals={},Skipped={},SkippedParts=0,SkippedDecals=0,SkippedSettings=0,Parts=0}
         local function skipped(kind,index,reason,record)
             assert(options.SkipUnsupportedParts,reason)
             plan.Skipped[#plan.Skipped+1]={Kind=kind,Index=index,Reason=reason,ClassName=record and record.ClassName,Shape=record and record.Shape,PartIndex=record and record.PartIndex}
@@ -29,8 +29,8 @@ return function(D,Logic)
         for i,p in ipairs(data.Parts)do
             local label="Part "..i
             assert(type(p)=="table",label..": invalid record")
-            local unsupported
-            if not((p.ClassName=="Part" or p.ClassName=="SpawnLocation") and (p.Shape==nil or p.Shape=="Block"))then unsupported=label..": no measured Create contract for this class/shape"end
+            local spec,reason=Logic.GeometrySpec(p)
+            local unsupported=not spec and(label..": "..reason)or nil
             tuple(p.CFrame,12);tuple(p.Size,3);tuple(p.Color,3)
             for _,x in ipairs(p.Size)do assert(x>0,label..": non-positive size")end
             for _,x in ipairs(p.Color)do assert(x>=0 and x<=1,label..": invalid color")end
@@ -42,7 +42,10 @@ return function(D,Logic)
                 assert(p[key]==nil or type(p[key])=="boolean",label..": invalid "..key)
             end
             if unsupported then skipped("geometry",i,unsupported,p)
-            else plan.Geometry[i]=true;plan.Parts=plan.Parts+1 end
+            else
+                plan.Geometry[i]=true;plan.Parts=plan.Parts+1
+                if spec.TrussStyle and p.TrussStyle==nil then plan.GeometryDefaults[#plan.GeometryDefaults+1]={Index=i,Property="TrussStyle",Value=spec.TrussStyle,Reason="Not captured in legacy save; using measured native default"}end
+            end
         end
         for i,d in ipairs(data.Decals or {})do
             assert(type(d.PartIndex)=="number" and d.PartIndex%1==0 and data.Parts[d.PartIndex],"Invalid decal parent")
@@ -120,13 +123,14 @@ return function(D,Logic)
         if bundle then for i,b in ipairs(bundle.Blocks)do D.gate();plans[i]=Logic.Plan(b,transform)end end
         local requests={}
         if not options.SettingsOnly then
-        for i,p in ipairs(data.Parts)do if preflight.Geometry[i]then requests[#requests+1]={Key="g:"..i,SourceIndex=i,Kind="geometry",Name=p.ClassName=="SpawnLocation" and "Spawn" or "Part",ClassName=p.ClassName,CFrame=transform*D.cf(p.CFrame),Size=p.Size,Record=p}end end
+        for i,p in ipairs(data.Parts)do if preflight.Geometry[i]then requests[#requests+1]={Key="g:"..i,SourceIndex=i,Kind="geometry",Name=assert(Logic.GeometrySpec(p)).Name,ClassName=p.ClassName,CFrame=transform*D.cf(p.CFrame),Size=p.Size,Record=p}end end
         end
         D.progress("Создание геометрии",0,#requests)
         local acquire=D.acquire or D.createMany
         local geometry=acquire(requests)
         local entries,geometryByIndex={},{}
         for i,r in ipairs(requests)do
+            assert(not D.geometryMatches or D.geometryMatches(geometry[i],r.Record),"Created/reused geometry class, shape or style differs: g:"..r.SourceIndex)
             entries[i]={Part=geometry[i],CFrame=r.CFrame,Size=r.Size,Record=r.Record,SourceIndex=r.SourceIndex}
             geometryByIndex[r.SourceIndex]=geometry[i]
         end
@@ -280,6 +284,7 @@ return function(D,Logic)
         D.progress("Финальная проверка свойств",0,#entries+#logicParts)
         for i,e in ipairs(entries)do
             D.gate()
+            if D.geometryMatches and not D.geometryMatches(e.Part,e.Record)then changed("geometry",e.SourceIndex,e.Record.ClassName,"Class/Shape/Style")end
             if not D.poseMatches(e.Part,e.CFrame,e.Size)then changed("geometry",e.SourceIndex,e.Record.ClassName,"CFrame/Size")end
             for _,spec in ipairs(specs)do if not Logic.Equal(spec[3](e.Part),spec[4](e.Record))then changed("geometry",e.SourceIndex,e.Record.ClassName,spec[1])end end
             for _,key in ipairs({"Breakable","CastShadow","Neutral"})do
@@ -299,7 +304,7 @@ return function(D,Logic)
             end
         end
         D.progress("Финальная проверка свойств",#entries+#logicParts,#entries+#logicParts)
-        return {Parts=#geometry,LogicBlocks=#logicParts,SettingsVerified=settingsApplied,SettingsExpected=settingsTotal,SettingsProcessed=settingsApplied+settingsSkipped,UnconfirmedSettings=unconfirmed,SkippedDuringBuild=settingsSkipped,CapturedOnly=bundle and preflight.CapturedOnly or{},Success=#changes==0,CompletedWithChanges=#changes>0,Changes=changes,Skipped=preflight.Skipped,SkippedParts=preflight.SkippedParts,SkippedDecals=preflight.SkippedDecals,SkippedSettings=preflight.SkippedSettings,Partial=preflight.SkippedParts+preflight.SkippedDecals+preflight.SkippedSettings>0}
+        return {Parts=#geometry,LogicBlocks=#logicParts,GeometryDefaults=preflight.GeometryDefaults,SettingsVerified=settingsApplied,SettingsExpected=settingsTotal,SettingsProcessed=settingsApplied+settingsSkipped,UnconfirmedSettings=unconfirmed,SkippedDuringBuild=settingsSkipped,CapturedOnly=bundle and preflight.CapturedOnly or{},Success=#changes==0,CompletedWithChanges=#changes>0,Changes=changes,Skipped=preflight.Skipped,SkippedParts=preflight.SkippedParts,SkippedDecals=preflight.SkippedDecals,SkippedSettings=preflight.SkippedSettings,Partial=preflight.SkippedParts+preflight.SkippedDecals+preflight.SkippedSettings>0}
     end
     return T
 end
