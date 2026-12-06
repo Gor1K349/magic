@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "node build.cjs",
-    "test": "node tests/smoke.cjs && node tests/ack.cjs && node tests/reconcile.cjs && node tests/save-memory.cjs --large"
+    "test": "node tests/smoke.cjs && node tests/ack.cjs && node tests/reconcile.cjs && node tests/save-memory.cjs --large && node tests/geometry-probe.cjs"
   },
   "devDependencies": {
     "fengari": "0.1.4"

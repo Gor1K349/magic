@@ -77,5 +77,16 @@
   "NoPartialFileOnCountLimit": true,
   "NoPartialFileOnCaptureCancel": true,
   "CaptureSchedulerYields": true,
-  "TestDependency": "Fengari 0.1.4"
+  "TestDependency": "Fengari 0.1.4",
+  "GeometryProbe": {
+    "Version": "1.0.0",
+    "ModeledUIStartStopReadback": true,
+    "NativeArgumentsAndReturnsPreserved": true,
+    "CaptureErrorIsolation": true,
+    "BoundedCapture": true,
+    "HookOwnershipCleanup": true,
+    "NoExtraNativeRequestsInModel": true,
+    "TargetExecutionVerified": false,
+    "CreationProfilePendingLiveTrace": true
+  }
 }
