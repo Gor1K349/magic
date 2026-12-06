@@ -30,7 +30,7 @@ local function widget(class,text,x,y,w,h)
     if class=="TextBox" then o.ClearTextOnFocus=false end
     return o
 end
-widget("TextLabel","zero | Запись по слотам 0.1 — частичная реконструкция",10,8,550,30)
+widget("TextLabel","zero | Запись по слотам 0.2 — частичная реконструкция",10,8,550,30)
 local phaseButton=widget("TextButton","Фаза: обычная",10,45,270,32)
 local kindButton=widget("TextButton","Тип: навык",290,45,270,32)
 widget("TextLabel","Номер слота",10,82,110,24)
@@ -106,7 +106,7 @@ local function target(actor,data)
     end
 end
 local function observed(take) local now=os.clock()-take.Clock;take.Origin=take.Origin or now;return now end
-local function capture(kind,actor,data,effect,channel)
+local function capture(kind,actor,data,effect,channel,context)
     local take=state.current
     if not state.active or not take then return end
     local association=target(actor,data)
@@ -117,9 +117,18 @@ local function capture(kind,actor,data,effect,channel)
         counter.Text="Запись: "..take.Meta.Name.." · пакетов/вызовов: "..(#take.Raw+1).." · команд: "..#take.Rows
         take.LastCounter=time
     end
-    take.Raw[#take.Raw+1]={Time=time,Kind=kind,Effect=effect,Channel=channel,Association=association,Arguments=snapshot({actor,data})}
-    if kind=="FX" then return end
+    take.Raw[#take.Raw+1]={Time=time,Kind=kind,Effect=effect,Channel=channel,Association=association,Arguments=snapshot(context or {actor,data})}
+    if kind=="FX" then
+        if not state.fxDecoder then return end
+        local decoded,reason=Core.decodeFX(data,state.fxDecoder.Schema,state.fxDecoder.Effects)
+        if not decoded then issue(take,reason);return end
+        data=decoded;kind="VISUAL";effect=decoded.EFFECT
+        take.Counts.VISUAL=(take.Counts.VISUAL or 0)+1
+    end
     if association~="character" then issue(take,"Снаряд сохранён, но его движение и контекст не восстановлены");return end
+    if kind=="LOOK" and context and context[3]~=nil and context[3]~=player.Character then
+        issue(take,"LOOK: внешняя цель сохранена, но её выбор не восстановлен");return
+    end
     local node,reason,rewrite=Core.node(kind,data,effect)
     if node then
         take.Rows[#take.Rows+1]={Time=time,Order=#take.Raw,Node=node}
@@ -213,6 +222,25 @@ end
 local function hookSummary()
     local out={};for _,entry in ipairs(state.hooks) do out[#out+1]={Names=entry.Names,Attempted=entry.Attempted or false,Calls=entry.Calls or 0,Cleanup=entry.Cleanup,Error=entry.Error} end;return out
 end
+local function selectFXDecoder(take)
+    state.fxDecoder=nil
+    local ok,decoder=pcall(function()
+        local defaults=require(assert(at(RS,"Modules","SkillDefault"),"SkillDefault missing"))
+        local schema,reason=Core.fxSchema(defaults.LineItems and defaults.LineItems.VISUAL)
+        assert(schema,reason)
+        local fx=require(assert(at(RS,"Modules","BuilderFX"),"BuilderFX missing"))
+        local effects={};for name,fn in pairs(fx) do if type(name)=="string" and type(fn)=="function" then effects[name]=true end end
+        assert(next(effects),"BuilderFX functions missing")
+        return {Schema=schema,Effects=effects}
+    end)
+    if ok then
+        state.fxDecoder=decoder;take.FXMode="native-packed"
+        take.FXSchema=decoder.Schema;take.HookSelfTest={Skipped=true,Reason="Native packed decoder; no function hooks"}
+    else
+        take.FXMode="legacy-hooks";take.FXDecoderError=tostring(decoder)
+        installHooks(take)
+    end
+end
 local function animationCatalog(take)
     local byId={}
     local info={Available=false,Entries=0,ReadErrors=0};take.AnimationCatalog=info
@@ -243,7 +271,7 @@ function state.start(meta)
     state.serial=(state.serial or 0)+1
     local take={Id=state.serial,Meta=meta,Rows={},Raw={},Animations={},Issues={},Counts={},Clock=os.clock()}
     state.current=take;state.hooks={};state.liveTracks={};invalidate()
-    installHooks(take)
+    selectFXDecoder(take)
     if state.needsReconnect then
         take.Duration=0;take.Hooks=hookSummary();take.Clock=nil;state.takes[#state.takes+1]=take;state.current=nil
         error("Проверка восстановления не прошла. Сохрани отчёт и переподключись",0)
@@ -252,10 +280,17 @@ function state.start(meta)
     local root=assert(at(RS,"Knit","Knit","Services","CustomService"),"CustomService missing")
     local function subscribe(remote)
         if watched[remote] or not(remote:IsA("RemoteEvent") or remote:IsA("UnreliableRemoteEvent")) then return end
-        local kind=remote.Name
-        if kind~="SFX" and kind~="PARTICLE" and kind~="FX" then return end
+        local kinds={SFX="SFX",SFX2="SFX",PARTICLE="PARTICLE",PARTICLE2="PARTICLE",FX="FX",FX2="FX",LOOK="LOOK"}
+        local kind=kinds[remote.Name]
+        if not kind then return end
         watched[remote]=true
-        listen(remote.OnClientEvent,function(actor,data) safelyCapture(kind,actor,data,nil,remote:GetFullName()) end)
+        if kind=="LOOK" then
+            listen(remote.OnClientEvent,function(actor,data,lookTarget,holder)
+                safelyCapture(kind,actor,data,nil,remote:GetFullName(),table.pack(actor,data,lookTarget,holder))
+            end)
+        else
+            listen(remote.OnClientEvent,function(actor,data) safelyCapture(kind,actor,data,nil,remote:GetFullName()) end)
+        end
     end
     local function scan(object)
         subscribe(object);for _,child in ipairs(object:GetChildren()) do scan(child) end
@@ -289,7 +324,7 @@ function state.start(meta)
     listen(player.CharacterAdded,watchCharacter)
     take.Clock=os.clock();state.active=true
     counter.Text="Записывается: "..meta.Name.." · "..meta.Phase
-    status("ГОТОВО. Выполни выбранное действие ОДИН раз, дождись конца эффектов и нажми «Закончить дубль». Другие действия не используй.")
+    status("ГОТОВО. "..(take.FXMode=="native-packed" and "FX читаются прямо из пакетов. " or "FX: резервный перехват BuilderFX. ").."Выполни одно действие и закончи дубль после его завершения. При зацикленной ауре не жди остановки счётчика.")
 end
 function state.stop()
     assert(state.active,"Нет активной записи")
@@ -308,7 +343,7 @@ function state.stop()
     end
     take.Clock=nil;state.takes[#state.takes+1]=take;state.current=nil;invalidate()
     counter.Text="Дублей: "..#state.takes.." · команд: "..#take.Rows.." · FX пакетов: "..(take.Counts.FX or 0).." · FX распаковано: "..(take.Counts.DecodedFX or 0)
-    status("Дубль сохранён в сеансе. Переключи слот. Пакеты FX и вызовы BuilderFX считаются отдельно: это не доказательство полного покрытия. Сеанс ещё нужно сохранить в файл.")
+    status("Дубль сохранён. FX: "..take.FXMode..". Счётчик команд не доказывает полноту навыка. Сеанс ещё нужно сохранить в файл.")
     if (take.Counts.FX or 0)>0 and (take.Counts.DecodedFX or 0)==0 then
         status("Дубль записан, но распакованных FX: 0. Меши и другие упакованные эффекты в код пока не попали. Сохрани JSON-отчёт для проверки пути BuilderFX.")
     end
@@ -324,7 +359,7 @@ function state.export()
     local raw=Http:JSONEncode(output);local code=codec.to_base64(raw)
     assert(type(code)=="string" and #code>0 and codec.from_base64(code)==raw,"Native codec roundtrip failed")
     state.output=output;state.report=report;state.code=code;state.chunk=1;state.saved=false;outputStatus()
-    status("Код собран: слотов "..#output..". Урон, условия, движение снарядов и анимации не восстановлены. Меши попадут в код только при успешном захвате их распакованных параметров. Сохрани сеанс и скопируй части кода.")
+    status("Код собран: слотов "..#output..". Включены доступные FX, частицы, звук и LOOK без внешней цели. Урон, ветки, телепорты, движение снарядов и анимации ещё не восстановлены. Сохрани сеанс и скопируй части.")
     return code
 end
 function state.save()
@@ -332,7 +367,7 @@ function state.save()
     assert(#state.takes+#state.discarded>0,"Нет дублей")
     state.saved=false
     state.fileBase=state.fileBase or("zero_jjs_session_"..os.time().."_"..Http:GenerateGUID(false):gsub("[^%w]",""))
-    local report={Format="ZeroJJSSegmentedRecordingV1",Version="0.1.0",PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,
+    local report={Format="ZeroJJSSegmentedRecordingV1",Version="0.2.0",PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,
         OriginalMovesetRecovered=false,GameplayRecovered=false,NeedsReconnect=state.needsReconnect or false,
         Takes=state.takes,Discarded=state.discarded,Conversion=state.report,OutgoingRequests=0}
     exactWrite(state.fileBase..".json",Http:JSONEncode(report))

@@ -21,3 +21,23 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/Gor1K349/magic/main/w
 
 `lua tests/workshop-dispatch.test.lua workshop/dispatch_sources.luau`
 проверяет отбор, полный текст, повтор записи и сохранность данных в модели.
+
+## Результат полученного отчёта, PlaceVersion 3695
+
+Оба исходника успешно получены, повтор этого теста не нужен.
+HandicapController подписывает CustomService.SFX/SFX2, FX/FX2,
+PARTICLE/PARTICLE2 и LOOK. customFX задаёт точную распаковку по
+SkillDefault.LineItems.VISUAL, включая defaults и дополнительный RELATIVE.
+Эта схема использована в session_recorder 0.2. На старом сеансе 2884 пары
+packed FX / распакованных вызовов совпали целиком по параметрам.
+
+HandicapService.Effects обрабатывает общие эффекты боя (включая ragdoll,
+кровь, захват и стандартное появление), а не передаёт исходную программу
+Workshop-персонажа. Spawn выбирает контроллер базового персонажа; это не
+универсальный проигрыватель ANIM из пользовательского SkillBuilder.
+DebugController.Request показывает запрос разрешения Build Mode. В этих
+двух исходниках не найден канал получения полных Line/Req/Branch мувсета.
+Прямой экспорт всей структуры после обычного Workshop LOAD этим отчётом
+не подтверждён. Урон, хитбоксы, условия ветвления, телепорты и программа
+снарядов не восстановлены; наличие их результата на клиенте не даёт
+однозначного описания исходных узлов.

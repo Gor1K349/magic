@@ -37,6 +37,20 @@ local normalised,_,note=Core.node("VISUAL",sentinel,"Mesh")
 assert(normalised and not normalised["PROJECTILE TAG"] and note and sentinel["PROJECTILE TAG"]=="nil")
 assert(not Core.node("PARTICLE",{TEXTURE=123,["PROJECTILE TAG"]="nil"}),"particle sentinel remains unverified")
 assert(not Core.node("VISUAL",{TIME=1,TEXTURE=999,RELATIVE={}},"Mesh"),"runtime anchors must not be silently lost")
+local nativeItems={{"EFFECT",3,"Mesh"},{"TIME",2,1},{"PROJECTILE TAG",3,nil},{"CAN COLLIDE",1,true}}
+local schema=assert(Core.fxSchema(nativeItems))
+nativeItems[1][3]="Changed"
+local packet={[1]="✿",[2]=0,[3]="✿",[4]=false,[5]={Anchor=true}}
+local decoded=assert(Core.decodeFX(packet,schema,{Mesh=true}))
+assert(decoded.EFFECT=="Mesh" and decoded.TIME==0 and decoded["CAN COLLIDE"]==true)
+assert(decoded.RELATIVE==packet[5] and decoded["PROJECTILE TAG"]==nil)
+assert(packet[1]=="✿" and packet[4]==false,"decoding must not mutate packets")
+assert(not Core.decodeFX({"Unknown"},schema,{Mesh=true}))
+assert(not Core.fxSchema({{"EFFECT",3,"Mesh"},{"Unknown",2,0}}))
+local look=assert(Core.node("LOOK",{TIME=2,SMOOTHNESS=40,["CAMERA DIRECTION"]=true}))
+assert(look.K_NAME=="LOOK" and look["LAST HIT"]==-1)
+assert(not Core.node("LOOK",{TIME=math.huge}))
+assert(not Core.node("LOOK",{TIME=1,["RELATIVE FROM BRANCH"]=true}))
 local spawn=take(7,"SPAWN","BOTH",1,"Spawn")
 local spawnOut=Core.build({spawn},encode)
 local spawnDef=definitions[tonumber(spawnOut[1].DATA)]

@@ -8,7 +8,39 @@ local fields={
     SFX=set("K_NAME|CANCEL|CLIENT SIDED|END|FADE IN|FADE OUT|GLOBAL|ID|LAST HIT|PROJECTILE TAG|SPEED|START|VOLUME"),
     PARTICLE=set("K_NAME|ACCELERATION|BODY PART|BRIGHTNESS|CANCEL|CANCEL ON INTERRUPT|CANCEL TAG|CLIENT SIDED|COLOR|DRAG|DURATION|EMISSION DIRECTION|EMIT COUNT|FLIPBOOK FRAMERATE|FLIPBOOK MODE|FLIPBOOK SIZE|LAST HIT|LIFETIME|LIGHT EMISSION|LIGHT INFLUENCE|LOCK TO PART|ORIENTATION TYPE|PART SIZE|POSITION|PROJECTILE TAG|RATE|ROT SPEED|ROTATION|RUN IN SERVER|RUN ON SERVER|SHAPE|SHAPE INOUT|SHAPE PARTIAL|SIZE|SPEED|SPREAD ANGLE|SQUASH|TEXTURE|TRANSPARENCY|ZOFFSET"),
     VISUAL=set("K_NAME|ALT COLOR|ALT OPACITY|ALT POSITION|ALT ROTATION|ALT SIZE|ALT SIZE 2|AMOUNT|BODY PART|CAN COLLIDE|CANCEL ON INTERRUPT|CLIENT SIDED|COLOR|EASING DIRECTION|EASING STYLE|EFFECT|LAST HIT|OPACITY|POSITION|PROJECTILE TAG|RELATIVE FROM BRANCH|ROTATION|RUN ON SERVER|SIZE|SIZE 2|TEXTURE|TIME|VISUAL TAG"),
+    LOOK=set("K_NAME|TIME|SMOOTHNESS|HORIZONTAL ONLY|LAST HIT|RELATIVE FROM BRANCH|PROJECTILE TAG|CAMERA DIRECTION|GROUNDED"),
 }
+-- HandicapController.customFX indexes the current SkillDefault.LineItems.VISUAL,
+-- replacing both false/nil and the flower sentinel with the native default.
+-- Build an independent schema; never retain or mutate the game's defaults.
+function Core.fxSchema(items)
+    if type(items)~="table" or #items<2 then return nil,"Нет нативной схемы VISUAL" end
+    local schema,seen={},{}
+    for i,item in ipairs(items) do
+        if type(item)~="table" or type(item[1])~="string" or not fields.VISUAL[item[1]] or seen[item[1]] then
+            return nil,"Неподдерживаемая нативная схема VISUAL"
+        end
+        local default=item[3]
+        if default~=nil and type(default)~="string" and type(default)~="boolean" and not finite(default) then
+            return nil,"Нескалярный default VISUAL"
+        end
+        seen[item[1]]=true;schema[i]={Name=item[1],Default=default}
+    end
+    if not seen.EFFECT or not seen.TIME or not seen["PROJECTILE TAG"] then return nil,"Неполная нативная схема VISUAL" end
+    return schema
+end
+function Core.decodeFX(packet,schema,effects)
+    if type(packet)~="table" or type(schema)~="table" then return nil,"Нет packed FX или схемы" end
+    local out={}
+    for i,item in ipairs(schema) do
+        local value=packet[i]
+        if value=="✿" or not value then value=item.Default end
+        out[item.Name]=value
+    end
+    if packet[#schema+1] then out.RELATIVE=packet[#schema+1] end
+    if type(out.EFFECT)~="string" or not effects or not effects[out.EFFECT] then return nil,"Неизвестная функция BuilderFX" end
+    return out
+end
 function Core.slot(meta)
     local kind,phase=meta.Kind,meta.Phase
     assert(kind=="SKILL" or kind=="SPECIAL" or kind=="AWAKENING" or kind=="MELEE" or kind=="CHASE" or kind=="SPAWN","Неизвестный тип слота")
@@ -34,6 +66,10 @@ end
 function Core.node(kind,data,effect)
     if type(data)~="table" or not fields[kind] then return nil,"Нет таблицы параметров" end
     if data.K_NAME and data.K_NAME~=kind then return nil,"Тип параметров не совпал с каналом" end
+    if kind=="LOOK" then
+        if not finite(data.TIME) or data.TIME<=0 then return nil,"LOOK: нет конечного положительного TIME" end
+        if data["RELATIVE FROM BRANCH"] then return nil,"LOOK: исходная точка ветки не восстановлена" end
+    end
     -- BuilderFX receives an already resolved actor; it does not read PROJECTILE TAG.
     -- Only the literal nil sentinel on a self-anchored decoded VISUAL is normalised.
     local nilTag=kind=="VISUAL" and data["PROJECTILE TAG"]=="nil" and data.RELATIVE==nil
@@ -60,6 +96,7 @@ function Core.node(kind,data,effect)
     local rewrite=out["LAST HIT"]~=nil and out["LAST HIT"]~=-1
     out["LAST HIT"]=-1
     local warnings={}
+    if kind=="LOOK" then warnings[#warnings+1]="LOOK: TIME взят из пакета; досрочное удаление runtime-объекта не воспроизведено" end
     if nilTag then warnings[#warnings+1]='Строковый PROJECTILE TAG="nil" удалён из декодированного VISUAL без RELATIVE' end
     if rewrite then warnings[#warnings+1]="LAST HIT — окно выбора цели; история попаданий не восстановлена, используется записанный персонаж" end
     return out,nil,#warnings>0 and table.concat(warnings,"; ") or nil
@@ -130,7 +167,7 @@ function Core.build(takes,encode)
         end
         output[#output+1]=record
         report.Slots[#report.Slots+1]={Id=id,Name=meta.Name,Nodes=#line,Commands=#rows,Take=take.Id,
-            PackedFX=take.Counts.FX or 0,DecodedFX=take.Counts.DecodedFX or 0,
+            PackedFX=take.Counts.FX or 0,DecodedFX=take.Counts.DecodedFX or 0,FXMode=take.FXMode,
             ObservedAnimations=#(take.Animations or {}),AudioEndsBounded=trimmed,Issues=take.Issues}
     end
     return output,report

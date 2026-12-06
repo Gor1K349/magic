@@ -39,6 +39,8 @@ local modules=object("Folder","Modules",rs)
 local baseModule=object("ModuleScript","Base64",modules)
 local fxModule=object("ModuleScript","BuilderFX",modules)
 local listModule=object("ModuleScript","ListData",modules)
+local defaultsModule=object("ModuleScript","SkillDefault",modules)
+local directDefaults=false
 local knit=object("Folder","Knit",rs);local inner=object("Folder","Knit",knit)
 local services=object("Folder","Services",inner);local custom=object("Folder","CustomService",services)
 local re=object("Folder","RE",custom)
@@ -75,6 +77,10 @@ function require(module)
     if module==baseModule then return codec end
     if module==fxModule then return nativeFX end
     if module==listModule then return {AnimList={{{AnimationId="rbxassetid://55"}}}} end
+    if module==defaultsModule then
+        assert(directDefaults,"model: no native schema available")
+        return {LineItems={VISUAL={{"EFFECT",3,"Mesh"},{"TIME",2,1},{"PROJECTILE TAG",3,nil},{"TEXTURE",2,0}}}}
+    end
     return originalRequire(module)
 end
 local function implementationIndex(fn)
@@ -177,4 +183,34 @@ clock=5;state.start(meta);assert(not state.current.HookSelfTest.Passed)
 fx.OnClientEvent.Fire(player.Character,{"Mesh",1,2})
 clock=6;state.stop();assert(#state.takes[1].Rows==0 and not pcall(state.export))
 state.save();state.close()
-print("PASS session model: labelled clips, decoded Mesh hooks, native errors/nil/false, foreign actor filtering, animation metadata, restore/cleanup, long-code parts, codec failure, save retry, undo, unavailable hooks")
+-- Current native schema selects event decoding, even without executor hook APIs.
+directDefaults=true
+local fx2,sfx2,particle2,look=remote("FX2"),remote("SFX2"),remote("PARTICLE2"),remote("LOOK")
+assert(loadfile(path))();state=environment.ZeroJJSSessionRecorder
+clock=7;state.start(meta)
+assert(state.current.FXMode=="native-packed" and state.current.HookSelfTest.Skipped and #state.hooks==0)
+assert(state.current.RemoteSubscriptions==7)
+local input={"Mesh","✿","✿",1234}
+fx2.OnClientEvent.Fire(player.Character,input);input[4]=0
+mesh(player.Character,{TIME=1,SIZE=2}) -- no hook: cannot duplicate a remote-derived command
+fx.OnClientEvent.Fire(player.Character,{"Mesh",0.5,"✿",999})
+sfx2.OnClientEvent.Fire(player.Character,{ID=456})
+particle2.OnClientEvent.Fire(player.Character,{TEXTURE=321})
+look.OnClientEvent.Fire(player.Character,{TIME=1,SMOOTHNESS=40},player.Character,humanoid)
+look.OnClientEvent.Fire(player.Character,{TIME=1},other,humanoid)
+look.OnClientEvent.Fire(player.Character,{TIME=1,["RELATIVE FROM BRANCH"]=true},nil,humanoid)
+fx2.OnClientEvent.Fire(other,{"Mesh",1,"✿",555})
+fx2.OnClientEvent.Fire(player.Character,{"Unknown",1})
+clock=8;state.stop()
+local captured=state.takes[1]
+assert(#captured.Rows==5 and #captured.Hooks==0)
+assert(captured.Rows[1].Node.TEXTURE==1234 and captured.Rows[1].Node.TIME==1)
+assert(captured.Counts.FX==3 and captured.Counts.DecodedFX==2)
+assert(captured.Rows[5].Node.K_NAME=="LOOK" and captured.Rows[5].Node["LAST HIT"]==-1)
+assert(captured.Raw[1].Channel:match("FX2$") and captured.Raw[1].Kind=="FX")
+assert(captured.Raw[5].Arguments.Entries[4].Value.Path==humanoid:GetFullName(),"LOOK must retain its lifetime holder")
+local rawCount=#captured.Raw
+look.OnClientEvent.Fire(player.Character,{TIME=1});fx2.OnClientEvent.Fire(player.Character,{"Mesh",1})
+assert(#captured.Raw==rawCount,"direct decoding listeners must disconnect on stop")
+state.export();state.save();state.close()
+print("PASS session model: legacy hook fallback, native packed FX/FX2 without hooks or duplicates, SFX2/PARTICLE2, LOOK context/target exclusion, codec/save/cleanup/phase regressions")
