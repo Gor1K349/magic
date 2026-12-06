@@ -20,6 +20,7 @@ local function cf(x)local t={TypeName="CFrame"};function t:GetComponents()return
 local function object(class,name,parent)
  local o=setmetatable({ClassName=class,Name=name,Parent=parent,Children={},Attributes={},MouseButton1Click=signal(),
  DescendantAdded=signal(),AncestryChanged=signal(),Destroying=signal(),AttributeChanged=signal(),ChildAdded=signal()}, {__index=methods})
+ if class=="RemoteEvent"or class=="UnreliableRemoteEvent"then o.OnClientEvent=signal()end
  if class=="Part"then o.CFrame=cf(0);o.AssemblyLinearVelocity=vec(0,0,0);o.AssemblyAngularVelocity=vec(0,0,0);o.Size=vec(1,1,1);o.Anchored=false;o.CanCollide=false;o.CanQuery=true;o.CanTouch=true;o.Transparency=1 end
  if parent then
   parent.Children[#parent.Children+1]=o;parent.ChildAdded.Fire(o)
@@ -38,6 +39,12 @@ local aura=object("Part","Custom",bullets)
 local rs=object("ReplicatedStorage","ReplicatedStorage");local knit=object("Folder","Knit",rs);local inner=object("Folder","Knit",knit)
 local services=object("Folder","Services",inner);local custom=object("Folder","CustomService",services);local re=object("Folder","RE",custom)
 local packet=object("RemoteEvent","PARTICLE",re);packet.OnClientEvent=signal()
+local hitboxService=object("Folder","HitboxService",services)
+local hitbox=object("RemoteEvent","Hitbox",object("Folder","RE",hitboxService))
+local unrelated=object("RemoteEvent","Effects",object("Folder","OtherService",services))
+local callback=object("RemoteFunction","Hitbox",hitboxService)
+local nativeCallback=function()error("observer must not call or replace callbacks")end;callback.OnClientInvoke=nativeCallback
+local nativeCalls=0;hitbox.OnClientEvent:Connect(function()nativeCalls=nativeCalls+1 end)
 local run={Heartbeat=signal()};local focus
 local input={InputBegan=signal(),InputEnded=signal(),GetFocusedTextBox=function()return focus end}
 local encoded={};local Http={};function Http:JSONEncode(v)encoded[#encoded+1]=v;return "json:"..#encoded end
@@ -56,12 +63,45 @@ local f=assert(io.open(path));local src=f:read("*a");f:close()
 assert(not src:find(":FireServer",1,true)and not src:find(":InvokeServer",1,true)and not src:find("hookfunction",1,true))
 assert(loadfile(path))();local state=env.ZeroJJSMechanicsRecorder;state.start()
 assert(state.active and state.report.ReadyAt==0 and #state.report.Projectiles==1 and state.report.Projectiles[1].AlreadyPresent)
+assert(state.report.Version=="0.2.0"and #state.report.ChannelCoverage==9)
+local function coverage(service,channel)
+ for _,row in ipairs(state.report.ChannelCoverage)do if row.Service==service and row.Channel==channel then return row end end
+ error("missing coverage row")
+end
+assert(coverage("HitboxService","Hitbox").Subscriptions==1 and coverage("HitboxService","Hitbox").RemotesFound==2)
+assert(#coverage("HitboxService","Hitbox").Errors==1 and callback.OnClientInvoke==nativeCallback)
+assert(not coverage("HandicapService","Effects").ServiceFound)
+local function field(node,key)
+ for _,entry in ipairs(node.Entries or{})do if entry.Key==key then return entry.Value end end
+end
+hitbox.OnClientEvent.Fire(player.Character,cf(2),8,hitbox,nil)
+local first=state.report.MechanicEvents[1]
+assert(first.Service=="HitboxService"and first.ArgumentCount==5 and field(first.Arguments,"n")==5)
+assert(field(first.Arguments,2).Type=="CFrame"and field(first.Arguments,3)==8 and field(first.Arguments,5)==nil)
+assert(first.Attribution=="not inferred"and nativeCalls==1)
+unrelated.OnClientEvent.Fire({DAMAGE=999},"DamageCounter")
+assert(#state.report.MechanicEvents==1,"same channel name in another service must be ignored")
+local handicap=object("Folder","HandicapService",services)
+local effects=object("UnreliableRemoteEvent","Effects",object("Folder","RE",handicap))
+effects.OnClientEvent.Fire({[dummy]={Amount=6}},"DamageCounter",false,nil)
+local damage=state.report.MechanicEvents[2]
+assert(damage.Subtype=="DamageCounter"and damage.ArgumentCount==4 and field(damage.Arguments,3)==false)
+assert(field(damage.Arguments,4)==nil and field(damage.Arguments,"n")==4 and field(damage.Arguments,1).Type=="table")
+assert(coverage("HandicapService","Effects").ServiceFound and coverage("HandicapService","Effects").Events==1)
+-- A second event under an existing service is subscribed once, even if its
+-- ancestor is also reported as DescendantAdded with the whole subtree.
+local late=object("RemoteEvent","Hitbox",object("Folder","Late",hitboxService))
+services.DescendantAdded.Fire(hitboxService)
+late.OnClientEvent.Fire(nil,false,math.huge,nil)
+assert(#state.report.MechanicEvents==3 and coverage("HitboxService","Hitbox").Subscriptions==2)
+assert(state.report.MechanicEvents[3].ArgumentCount==4 and field(state.report.MechanicEvents[3].Arguments,3).Type=="nonfinite-number")
 clock=1;local bullet=object("Part","Custom",bullets)
 local body=object("BodyVelocity","Force",bullet);body.Velocity=vec(20,0,0);body.MaxForce=vec(math.huge,0,0);body.P=1000
 run.Heartbeat.Fire()
 packet.OnClientEvent.Fire(bullet,{DONE_FOR={[player.Character]=true},TEXTURE=123,UID="one"})
 packet.OnClientEvent.Fire(dummy,{TEXTURE=999})
 assert(#state.report.Packets==1 and state.report.Packets[1].Actor.TrackId==2)
+assert(coverage("CustomService","PARTICLE").Events==2 and coverage("CustomService","PARTICLE").Recorded==1)
 assert(state.report.Projectiles[2].Associations[1].OwnCharacterInDoneFor)
 clock=1.1;target.Health=70;target.HealthChanged.Fire(70)
 assert(state.report.HealthChanges[1].Delta==-30 and state.report.HealthChanges[1].Attribution=="not inferred")
@@ -80,8 +120,9 @@ assert(bullet.AncestryChanged.Count()==1,"pooled objects must not accumulate lis
 clock=1.4;run.Heartbeat.Fire();broken=true;assert(not pcall(state.stop))
 assert(not state.active and not state.saved and state.report.Duration==1.4)
 local r=state.report;local frames=#r.CasterFrames;local packets=#r.Packets
-clock=2;run.Heartbeat.Fire();packet.OnClientEvent.Fire(bullet,{})
-assert(#r.CasterFrames==frames and #r.Packets==packets)
+local mechanics=#r.MechanicEvents
+clock=2;run.Heartbeat.Fire();packet.OnClientEvent.Fire(bullet,{});effects.OnClientEvent.Fire({},"DamageCounter");hitbox.OnClientEvent.Fire(nil)
+assert(#r.CasterFrames==frames and #r.Packets==packets and #r.MechanicEvents==mechanics and nativeCalls==2)
 broken=false;state.save();assert(state.saved and files[state.path]and r.OutgoingRequests==0 and r.GameEdits==0)
 -- Nonfinite vector components must remain JSON-compatible typed values.
 local function hasInf(v)
@@ -91,4 +132,4 @@ local function hasInf(v)
 end
 assert(hasInf(r.Projectiles[3].Samples),"infinite force limits must not break JSON encoding")
 buttons[4].MouseButton1Click.Fire();assert(state.closed)
-print("PASS mechanics: baseline/candidate projectiles, motion/forces, pooled lifetimes, ownership evidence, HP deltas without attribution, scoped inputs, infinite vectors, stop cleanup and disk retry")
+print("PASS mechanics: scoped dynamic combat subscriptions, all-actor DamageCounter, exact nil/false arity, untouched native callbacks, coverage/deduplication, legacy FX associations, pooled motion, health/inputs, cleanup and disk retry")

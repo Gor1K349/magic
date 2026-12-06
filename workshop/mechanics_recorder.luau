@@ -17,7 +17,7 @@ local function widget(class,text,y,h)
  o.BackgroundColor3=Color3.fromRGB(43,68,59);o.TextColor3=Color3.new(1,1,1);o.Font=Enum.Font.Gotham
  o.TextSize=14;o.TextWrapped=true;o.Text=text;o.Parent=panel;return o
 end
-widget("TextLabel","zero | Движение, снаряды и здоровье 0.1",8,32)
+widget("TextLabel","zero | Движение, снаряды и здоровье 0.2",8,32)
 local hint=widget("TextLabel","Экипируй ОРИГИНАЛ из Workshop. Для проверки попадания поставь обычный манекен перед собой. После ГОТОВО используй только один навык.",46,100)
 local count=widget("TextLabel","Запись выключена",152,26)
 local startButton=widget("TextButton","1. Начать запись механики",186,32)
@@ -167,6 +167,79 @@ local function watchHumanoid(humanoid)
   end)
  end)
 end
+-- These are different observation paths: Custom FX actors are scoped as before;
+-- combat messages retain every argument because Effects may start with a table,
+-- not the caster. In particular, DamageCounter has its subtype in argument 2.
+local channelKinds={
+ CustomService={FX="presentation",FX2="presentation",PARTICLE="presentation",PARTICLE2="presentation",SFX="presentation",SFX2="presentation",LOOK="presentation"},
+ HitboxService={Hitbox="combat"},HandicapService={Effects="combat"},
+}
+local function installChannels()
+ local services=assert(at(RS,"Knit","Knit","Services"),"Knit Services missing")
+ local watched={};local coverage={}
+ for service,kinds in pairs(channelKinds)do for channel in pairs(kinds)do
+  local row={Service=service,Channel=channel,ServiceFound=at(services,service)~=nil,
+   RemotesFound=0,Subscriptions=0,Events=0,Recorded=0,Paths={},Errors={}}
+  coverage[service.."."..channel]=row;state.report.ChannelCoverage[#state.report.ChannelCoverage+1]=row
+ end end
+ local function subscribe(remote)
+  if watched[remote]then return end
+  local ancestor=remote
+  while ancestor and ancestor.Parent~=services do ancestor=ancestor.Parent end
+  local kinds=ancestor and channelKinds[ancestor.Name]
+  local kind=kinds and kinds[remote.Name]
+  if not kind then return end
+  if not(remote:IsA("RemoteEvent")or remote:IsA("UnreliableRemoteEvent")or remote:IsA("RemoteFunction"))then return end
+  watched[remote]=true
+  local row=coverage[ancestor.Name.."."..remote.Name];row.ServiceFound=true;row.RemotesFound=row.RemotesFound+1
+  local path=remote:GetFullName();row.Paths[#row.Paths+1]=path
+  if remote:IsA("RemoteFunction")then
+   row.Errors[#row.Errors+1]="RemoteFunction is not observed; callbacks/responses are unchanged"
+   return
+  end
+  local ok,err=pcall(function()
+   listen(remote.OnClientEvent,function(...)
+    if not state.active then return end
+    local args=table.pack(...);local received=now();row.Events=row.Events+1
+    safely("Packet "..path,function()
+     if kind=="combat"then
+      local event={Time=received,Channel=path,Service=ancestor.Name,Name=remote.Name,
+       ArgumentCount=args.n,Arguments=snapshot(args),Attribution="not inferred"}
+      if ancestor.Name=="HandicapService"and type(args[2])=="string"then event.Subtype=args[2]end
+      -- Preserve this as a client sphere request, never an inferred native HITBOX.
+      if ancestor.Name=="HitboxService"then event.Interpretation="client sphere request; original SkillBuilder node not established"end
+      state.report.MechanicEvents[#state.report.MechanicEvents+1]=event
+     else
+      local actor,data=args[1],args[2]
+      local own=actor==player.Character
+      local candidate=typeof(actor)=="Instance"and state.bullets and actor:IsDescendantOf(state.bullets)
+      if not own and not candidate then return end
+      if candidate and actor:IsA("BasePart")then watchPart(actor,false)end
+      local info=state.parts[actor];local projectile=info and info.Current
+      local evidence=type(data)=="table"and type(data.DONE_FOR)=="table"and data.DONE_FOR[player.Character]==true
+      if projectile then projectile.Associations[#projectile.Associations+1]={Time=received,Channel=remote.Name,OwnCharacterInDoneFor=evidence==true}end
+      local extra={n=math.max(0,args.n-2)};for i=3,args.n do extra[i-2]=args[i]end
+      state.report.Packets[#state.report.Packets+1]={Time=received,Channel=path,Actor=snapshot(actor),
+       Association=own and"caster"or"projectile-candidate",OwnCharacterInDoneFor=evidence==true,Arguments=snapshot({actor,data,Extra=extra})}
+     end
+     row.Recorded=row.Recorded+1
+    end)
+   end)
+  end)
+  if ok then row.Subscriptions=row.Subscriptions+1;state.report.Subscriptions[#state.report.Subscriptions+1]=path
+  else row.Errors[#row.Errors+1]=tostring(err);errorRow("Subscribe "..path,err)end
+ end
+ listen(services.DescendantAdded,function(object)
+  if not state.active then return end
+  if object.Parent==services and channelKinds[object.Name]then
+   for channel in pairs(channelKinds[object.Name])do coverage[object.Name.."."..channel].ServiceFound=true end
+  end
+  subscribe(object)
+  -- A service subtree can be parented after its children have been constructed.
+  for _,child in ipairs(object:GetDescendants())do subscribe(child)end
+ end)
+ for _,object in ipairs(services:GetDescendants())do subscribe(object)end
+end
 function state.save()
  assert(state.report and not state.active,"Сначала закончи запись")
  state.path=state.path or("zero_jjs_mechanics_"..os.time().."_"..Http:GenerateGUID(false):gsub("[^%w]","")..".json")
@@ -184,9 +257,10 @@ function state.start()
  assert(not state.active and(not state.report or state.saved),"Сначала закончи и сохрани предыдущую запись")
  assert(not(env.ZeroJJSSessionRecorder and env.ZeroJJSSessionRecorder.active),"Сначала останови обычный рекордер")
  state.ids={};state.serial=0;state.parts={};state.humanoids={};state.clock=os.clock();state.path=nil;state.saved=false;state.ready=false;state.counterAt=nil
- state.report={Format="ZeroJJSMechanicsRecordingV1",Version="0.1.0",PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,
+ state.report={Format="ZeroJJSMechanicsRecordingV1",Version="0.2.0",PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,
   GameEdits=0,OutgoingRequests=0,Hooks=false,OriginalMovesetRecovered=false,GameplayRecovered=false,
-  Projectiles={},Targets={},CasterFrames={},HealthChanges={},Packets={},Inputs={},Errors={},Subscriptions={},
+  Projectiles={},Targets={},CasterFrames={},HealthChanges={},Packets={},MechanicEvents={},ChannelCoverage={},Inputs={},Errors={},Subscriptions={},
+  CombatScope="HitboxService.Hitbox and HandicapService.Effects, all incoming actors; no source attribution or native node inference",
   TargetDiscovery="Workspace Humanoids; observed deltas are not attributed to this skill",
   ProjectileScope="Workspace.Bullets BaseParts and their observed lifetimes; ownership only recorded as evidence"}
  state.active=true
@@ -204,26 +278,7 @@ function state.start()
   end
   for _,object in ipairs(workspace:GetDescendants())do if object:IsA("Humanoid")then safely("Initial target",watchHumanoid,object)end end
   listen(workspace.DescendantAdded,function(object)if state.active and object:IsA("Humanoid")then safely("New target",watchHumanoid,object)end end)
-  local root=assert(at(RS,"Knit","Knit","Services","CustomService"),"CustomService missing")
-  local kinds={FX=true,FX2=true,PARTICLE=true,PARTICLE2=true,SFX=true,SFX2=true,LOOK=true}
-  for _,remote in ipairs(root:GetDescendants())do if kinds[remote.Name]and(remote:IsA("RemoteEvent")or remote:IsA("UnreliableRemoteEvent"))then
-   state.report.Subscriptions[#state.report.Subscriptions+1]=remote:GetFullName()
-   listen(remote.OnClientEvent,function(actor,data,...)
-    if not state.active then return end
-    local extra=table.pack(...)
-    safely("Packet",function()
-     local own=actor==player.Character
-     local candidate=typeof(actor)=="Instance"and state.bullets and actor:IsDescendantOf(state.bullets)
-     if not own and not candidate then return end
-     if candidate and actor:IsA("BasePart")then watchPart(actor,false)end
-     local info=state.parts[actor];local row=info and info.Current
-     local evidence=type(data)=="table"and type(data.DONE_FOR)=="table"and data.DONE_FOR[player.Character]==true
-     if row then row.Associations[#row.Associations+1]={Time=now(),Channel=remote.Name,OwnCharacterInDoneFor=evidence==true}end
-     state.report.Packets[#state.report.Packets+1]={Time=now(),Channel=remote:GetFullName(),Actor=snapshot(actor),
-      Association=own and"caster"or"projectile-candidate",OwnCharacterInDoneFor=evidence==true,Arguments=snapshot({actor,data,Extra=extra})}
-    end)
-   end)
-  end end
+  installChannels()
   local inputOK,inputErr=pcall(function()
    local input=game:GetService("UserInputService")
    local keys={One=true,Two=true,Three=true,Four=true,R=true,G=true,Q=true,F=true,Space=true}
@@ -249,7 +304,7 @@ function state.start()
     row.Frames[#row.Frames+1]={Time=now(),Health=snapshot(humanoid.Health),MaxHealth=snapshot(humanoid.MaxHealth),State=snapshot(modelPose(humanoid.Parent))}
    end)end end
    local time=now();if time-(state.counterAt or-1)>0.25 then
-    count.Text="Снарядов: "..#state.report.Projectiles.." · событий HP: "..#state.report.HealthChanges.." · пакетов: "..#state.report.Packets;state.counterAt=time
+    count.Text="Снарядов: "..#state.report.Projectiles.." · HP: "..#state.report.HealthChanges.." · FX: "..#state.report.Packets.." · механика: "..#state.report.MechanicEvents;state.counterAt=time
    end
   end)
  end)
