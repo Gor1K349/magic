@@ -2,7 +2,7 @@
 local buttons,encoded,files={},{},{}
 local function signal()
     local rows={}
-    return {Connect=function(_,fn)
+    return {ConnectionCount=function() return #rows end,Connect=function(_,fn)
         local c={Connected=true};function c:Disconnect() self.Connected=false end
         rows[#rows+1]={Fn=fn,C=c};return c
     end,Fire=function(...)
@@ -12,6 +12,7 @@ end
 local methods={}
 function methods:IsA(class) return self.ClassName==class end
 function methods:GetChildren() return self.Children end
+function methods:GetPlayingAnimationTracks() return self.PlayingTracks or {} end
 function methods:FindFirstChild(name) for _,child in ipairs(self.Children) do if child.Name==name then return child end end end
 function methods:GetFullName()
     local names={};local current=self
@@ -30,6 +31,7 @@ game=object("DataModel","game");game.PlaceId=9391468976;game.PlaceVersion=3695
 workspace=object("Workspace","Workspace",game)
 local rs=object("ReplicatedStorage","ReplicatedStorage",game)
 local players=object("Players","Players",game)
+local runService={Heartbeat=signal()}
 local player=object("Player","TestPlayer",players);players.LocalPlayer=player
 object("PlayerGui","PlayerGui",player)
 player.Character=object("Model","TestPlayer",workspace);player.CharacterAdded=signal()
@@ -52,7 +54,7 @@ local Http={}
 function Http:JSONEncode(value) encoded[#encoded+1]=value;return "json:"..#encoded end
 function Http:JSONDecode(value) return encoded[tonumber(value:sub(6))] end
 function Http:GenerateGUID() return "abcdef" end
-function game:GetService(name) return ({HttpService=Http,ReplicatedStorage=rs,Players=players})[name] end
+function game:GetService(name) return ({HttpService=Http,ReplicatedStorage=rs,Players=players,RunService=runService})[name] end
 local function source(path) local f=assert(io.open(path));local text=f:read("*a");f:close();return text end
 function game:HttpGet(url)
     assert(url=="https://raw.githubusercontent.com/Gor1K349/magic/main/workshop/recording_core.luau")
@@ -218,4 +220,53 @@ local rawCount=#captured.Raw
 look.OnClientEvent.Fire(player.Character,{TIME=1});fx2.OnClientEvent.Fire(player.Character,{"Mesh",1})
 assert(#captured.Raw==rawCount,"direct decoding listeners must disconnect on stop")
 state.export();state.save();state.close()
+-- Read-only full timeline, with one signal subscription per native track.
+local deferred={};task={defer=function(fn) deferred[#deferred+1]=fn end}
+local function flushDeferred() local pending=deferred;deferred={};for _,fn in ipairs(pending) do fn() end end
+local function animationTrack()
+    local t={Animation={AnimationId="rbxassetid://55"},Speed=1,Length=0,Looped=false,TimePosition=0,
+        IsPlaying=true,WeightCurrent=0,WeightTarget=1,Priority="Action",Stopped=signal(),Ended=signal(),DidLoop=signal(),Properties={}}
+    function t:GetPropertyChangedSignal(name) self.Properties[name]=self.Properties[name] or signal();return self.Properties[name] end
+    return t
+end
+local idle=animationTrack();idle.Looped=true;idle.TimePosition=0.4;animator.PlayingTracks={idle}
+assert(loadfile(path))();state=environment.ZeroJJSSessionRecorder
+clock=10;state.start(meta)
+assert(state.current.AnimationTrace.HeartbeatConnected and #state.current.Animations==1 and not state.current.Origin)
+assert(state.current.Animations[1].AlreadyPlaying)
+local action=animationTrack();clock=11;animator.AnimationPlayed.Fire(action)
+local first=state.current.Animations[2]
+clock=11.001;action.Speed=2.5;action.Length=3;action.TimePosition=0.75;action.Properties.Speed.Fire()
+clock=11.002;flushDeferred()
+assert(first.Samples[#first.Samples].Event=="deferred-start" and first.Samples[#first.Samples].Position==0.75)
+clock=11.02;action.TimePosition=0.8;action.WeightCurrent=0.6;runService.Heartbeat.Fire()
+clock=11.03;action.Speed=0;action.Properties.Speed.Fire()
+clock=11.04;action.Speed=-1;action.Properties.Speed.Fire()
+clock=11.08;action.TimePosition=0.76;runService.Heartbeat.Fire();action.DidLoop.Fire()
+local oldCount=#first.Samples
+clock=11.1;action.TimePosition=0.1;action.Speed=1;animator.AnimationPlayed.Fire(action)
+local replaced=state.current.Animations[3]
+action.Stopped.Fire();action.Ended.Fire()
+assert(not replaced.Stopped and not replaced.FadeEndedAt)
+clock=11.2;action.TimePosition=0.3;animator.AnimationPlayed.Fire(action)
+local last=state.current.Animations[4];flushDeferred()
+assert(last.Samples[#last.Samples].Event=="deferred-start")
+assert(replaced.Samples[#replaced.Samples].Event~="deferred-start","stale deferred jobs cannot sample a newer play")
+clock=11.3;action.IsPlaying=false;action.TimePosition=0.35;action.WeightCurrent=0.7;action.WeightTarget=0;action.Stopped.Fire()
+clock=11.4;action.WeightCurrent=0.2;runService.Heartbeat.Fire()
+assert(last.Samples[#last.Samples].WeightCurrent==0.2 and last.Stopped)
+clock=11.5;action.TimePosition=0;action.WeightCurrent=0;action.Ended.Fire()
+assert(last.FinalPosition==0.35 and last.FadeEndedAt==1.5)
+assert(action.Stopped.ConnectionCount()==1 and action.Ended.ConnectionCount()==1,"replays must reuse listeners")
+clock=12;state.stop()
+local observed=state.takes[1]
+assert(#first.Samples==oldCount and not first.PositionAtRecordStop and first.LastPositionBeforeReplay==0.76)
+assert(observed.Animations[1].RecordEndedAt==2 and not observed.Animations[1].Stopped)
+assert(observed.AnimationTrace.Stats.Tracks==2 and observed.AnimationTrace.Stats.Plays==4)
+assert(observed.AnimationTrace.Stats.Restarts==2 and observed.AnimationTrace.Stats.IgnoredStopSignals==1)
+assert(observed.AnimationTrace.Stats.IgnoredEndSignals==1 and observed.AnimationTrace.Stats.HeartbeatFrames==3)
+local samples=observed.AnimationTrace.Stats.Samples
+clock=13;runService.Heartbeat.Fire();action.Stopped.Fire();flushDeferred()
+assert(observed.AnimationTrace.Stats.Samples==samples and not state.animationTrace and not state.sampleAnimations)
+state.save();state.close();animator.PlayingTracks={}
 print("PASS session model: legacy hook fallback, native packed FX/FX2 without hooks or duplicates, SFX2/PARTICLE2, LOOK context/target exclusion, codec/save/cleanup/phase regressions")

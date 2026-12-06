@@ -4,6 +4,113 @@ local function finite(n) return type(n)=="number" and n==n and math.abs(n)<math.
 local function set(s)
     local out={};for key in string.gmatch(s,"[^|]+") do out[key]=true end;return out
 end
+-- Pure observation reducer. Keys are opaque track identities; rows contain no
+-- live objects. A replay closes the previous play without overwriting its pose.
+-- Stopped and Ended are distinct: keep sampling fade-out until Ended/replay.
+function Core.animationTrace(rows)
+    local trace={Stats={Tracks=0,Plays=0,Samples=0,Restarts=0,BaselinePlays=0,IgnoredStopSignals=0,IgnoredEndSignals=0,InvalidValues=0}}
+    local tracks={}
+    local numeric={"Position","Speed","Length","WeightCurrent","WeightTarget"}
+    local function sample(row,values,time,event)
+        assert(finite(time),"Некорректное время анимации")
+        local out={Time=time,Event=event}
+        for _,key in ipairs(numeric) do
+            local value=values[key]
+            if finite(value) then out[key]=value
+            elseif value~=nil then
+                trace.Stats.InvalidValues=trace.Stats.InvalidValues+1
+                out.Invalid=out.Invalid or {};out.Invalid[key]=tostring(value)
+            end
+        end
+        if type(values.IsPlaying)=="boolean" then out.IsPlaying=values.IsPlaying end
+        if type(values.Looped)=="boolean" then out.Looped=values.Looped end
+        if type(values.Priority)=="string" then out.Priority=values.Priority end
+        row.Samples[#row.Samples+1]=out;trace.Stats.Samples=trace.Stats.Samples+1
+        return out
+    end
+    local function markStopped(row,last,time,source)
+        if row.Stopped==nil then
+            row.Stopped=time;row.FinalPosition=last.Position;row.StopSource=source
+        end
+    end
+    function trace:current(track)
+        local info=tracks[track];return info and info.Current
+    end
+    function trace:eachActive(fn)
+        for track,info in pairs(tracks) do if info.Current then fn(track) end end
+    end
+    function trace:played(track,values,time,baseline)
+        local info=tracks[track]
+        if not info then
+            self.Stats.Tracks=self.Stats.Tracks+1
+            info={Id=self.Stats.Tracks,Plays=0};tracks[track]=info
+        end
+        if baseline and info.Current then return info.Current end
+        if info.Current then
+            local old=info.Current;local last=old.Samples[#old.Samples]
+            old.ClosedAt=time;old.ReplacedAt=time;old.EndReason="restarted"
+            old.LastPositionBeforeReplay=last and last.Position
+            self.Stats.Restarts=self.Stats.Restarts+1
+        end
+        info.Plays=info.Plays+1
+        local row={TrackId=info.Id,PlayId=info.Plays,Time=time,AlreadyPlaying=baseline==true,Samples={}}
+        if type(values.AnimationId)=="string" then row.AnimationId=values.AnimationId end
+        local first=sample(row,values,time,baseline and "already-playing" or "played")
+        row.StartPosition=first.Position;row.Speed=first.Speed;row.Length=first.Length;row.Looped=first.Looped
+        info.Current=row;rows[#rows+1]=row;self.Stats.Plays=self.Stats.Plays+1
+        if baseline then self.Stats.BaselinePlays=self.Stats.BaselinePlays+1 end
+        return row
+    end
+    function trace:observe(track,values,time,event)
+        local row=self:current(track);if not row then return end
+        local last=sample(row,values,time,event or "heartbeat")
+        if last.IsPlaying==false then markStopped(row,last,time,"observed-not-playing") end
+        return row
+    end
+    function trace:stopped(track,values,time)
+        local row=self:current(track);if not row then return end
+        local last=sample(row,values,time,"stopped-signal")
+        if last.IsPlaying==true then
+            self.Stats.IgnoredStopSignals=self.Stats.IgnoredStopSignals+1
+            row.IgnoredStopSignals=(row.IgnoredStopSignals or 0)+1
+            return
+        end
+        markStopped(row,last,time,"stopped-signal")
+    end
+    function trace:ended(track,values,time)
+        local row=self:current(track);if not row then return end
+        local last=sample(row,values,time,"ended-signal")
+        if last.IsPlaying==true then
+            self.Stats.IgnoredEndSignals=self.Stats.IgnoredEndSignals+1
+            row.IgnoredEndSignals=(row.IgnoredEndSignals or 0)+1
+            return
+        end
+        markStopped(row,last,time,"ended-signal")
+        row.FadeEndedAt=time;row.ClosedAt=time;row.EndReason="ended"
+        tracks[track].Current=nil
+    end
+    function trace:looped(track,values,time)
+        local row=self:observe(track,values,time,"loop-signal")
+        if row then row.LoopSignals=(row.LoopSignals or 0)+1 end
+    end
+    function trace:detach(track,time)
+        local row=self:current(track);if not row then return end
+        row.ClosedAt=time;row.EndReason="actor-left";tracks[track].Current=nil
+    end
+    function trace:finish(time)
+        for _,info in pairs(tracks) do
+            local row=info.Current
+            if row then
+                local last=row.Samples[#row.Samples]
+                row.RecordEndedAt=time;row.ClosedAt=time;row.EndReason="recording-ended"
+                row.PositionAtRecordStop=last and last.Position
+                row.SpeedAtRecordStop=last and last.Speed;row.LengthAtRecordStop=last and last.Length
+                info.Current=nil
+            end
+        end
+    end
+    return trace
+end
 local fields={
     SFX=set("K_NAME|CANCEL|CLIENT SIDED|END|FADE IN|FADE OUT|GLOBAL|ID|LAST HIT|PROJECTILE TAG|SPEED|START|VOLUME"),
     PARTICLE=set("K_NAME|ACCELERATION|BODY PART|BRIGHTNESS|CANCEL|CANCEL ON INTERRUPT|CANCEL TAG|CLIENT SIDED|COLOR|DRAG|DURATION|EMISSION DIRECTION|EMIT COUNT|FLIPBOOK FRAMERATE|FLIPBOOK MODE|FLIPBOOK SIZE|LAST HIT|LIFETIME|LIGHT EMISSION|LIGHT INFLUENCE|LOCK TO PART|ORIENTATION TYPE|PART SIZE|POSITION|PROJECTILE TAG|RATE|ROT SPEED|ROTATION|RUN IN SERVER|RUN ON SERVER|SHAPE|SHAPE INOUT|SHAPE PARTIAL|SIZE|SPEED|SPREAD ANGLE|SQUASH|TEXTURE|TRANSPARENCY|ZOFFSET"),

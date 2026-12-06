@@ -30,7 +30,7 @@ local function widget(class,text,x,y,w,h)
     if class=="TextBox" then o.ClearTextOnFocus=false end
     return o
 end
-widget("TextLabel","zero | Запись по слотам 0.2.1 — частичная реконструкция",10,8,550,30)
+widget("TextLabel","zero | Запись по слотам 0.3 — частичная реконструкция",10,8,550,30)
 local phaseButton=widget("TextButton","Фаза: обычная",10,45,270,32)
 local kindButton=widget("TextButton","Тип: навык",290,45,270,32)
 widget("TextLabel","Номер слота",10,82,110,24)
@@ -264,13 +264,118 @@ local function animationCatalog(take)
     end
     return byId,assetId
 end
+local function installAnimationTrace(take,catalog,assetId)
+    local trace=Core.animationTrace(take.Animations)
+    local owners,animators={},{ }
+    local stats=trace.Stats
+    stats.ReadErrors=0;stats.HeartbeatFrames=0;stats.MaxHeartbeatGap=0
+    stats.BoundSignals=0;stats.PropertySignalFailures=0
+    take.AnimationTrace={Version=1,Sampling="Heartbeat + playback/stop/end/loop + property signals + deferred first frame",
+        ServerProgramRecovered=false,SubframeCompletenessGuaranteed=false,Stats=stats}
+    state.animationTrace=trace
+    local function readTrack(track)
+        local priority=track.Priority
+        return {AnimationId=track.Animation and track.Animation.AnimationId,
+            Position=track.TimePosition,Speed=track.Speed,Length=track.Length,Looped=track.Looped,
+            IsPlaying=track.IsPlaying,Priority=priority and tostring(priority),
+            WeightCurrent=track.WeightCurrent,WeightTarget=track.WeightTarget}
+    end
+    local function own(track)
+        local owner=owners[track]
+        return owner and player.Character and owner:IsDescendantOf(player.Character)
+    end
+    local function read(track)
+        local ok,value=pcall(readTrack,track)
+        if ok then return value end
+        stats.ReadErrors=stats.ReadErrors+1;issue(take,"Снимок AnimationTrack: "..tostring(value))
+    end
+    local function active() return state.active and state.current==take end
+    local function sampleTrack(track,event,method,expected)
+        if not active() or not trace:current(track) then return end
+        if expected and trace:current(track)~=expected then return end
+        local time=os.clock()-take.Clock
+        if not own(track) then trace:detach(track,time);return end
+        local values=read(track);if not values then return end
+        if method then trace[method](trace,track,values,time)
+        else trace:observe(track,values,time,event) end
+    end
+    local function bind(signal,fn)
+        listen(signal,fn);stats.BoundSignals=stats.BoundSignals+1
+    end
+    local function played(owner,track,baseline)
+        if not active() or not player.Character or not owner:IsDescendantOf(player.Character) then return end
+        if not owners[track] then
+            owners[track]=owner
+            bind(track.Stopped,function() sampleTrack(track,"stopped-signal","stopped") end)
+            if track.Ended then bind(track.Ended,function() sampleTrack(track,"ended-signal","ended") end) end
+            if track.DidLoop then bind(track.DidLoop,function() sampleTrack(track,"loop-signal","looped") end) end
+            for _,name in ipairs({"Speed","Looped","Priority","WeightTarget"}) do
+                local ok,signal=pcall(function() return track:GetPropertyChangedSignal(name) end)
+                if ok and signal then
+                    bind(signal,function() sampleTrack(track,"property:"..name) end)
+                else stats.PropertySignalFailures=stats.PropertySignalFailures+1 end
+            end
+        end
+        local values=read(track);if not values then return end
+        -- An already-playing idle/aura is evidence, not a new activation/origin.
+        local time=baseline and os.clock()-take.Clock or observed(take)
+        local row=trace:played(track,values,time,baseline)
+        local matches=catalog[assetId(values.AnimationId)]
+        if matches then
+            row.CatalogMatches={}
+            for i,pair in ipairs(matches) do row.CatalogMatches[i]={pair[1],pair[2]} end
+        end
+        if type(task)=="table" and type(task.defer)=="function" then
+            task.defer(function() sampleTrack(track,"deferred-start",nil,row) end)
+        else stats.DeferredUnavailable=true end
+    end
+    local function safelyPlayed(owner,track,baseline)
+        local ok,err=pcall(played,owner,track,baseline)
+        if not ok then stats.ReadErrors=stats.ReadErrors+1;issue(take,"Запуск AnimationTrack: "..tostring(err)) end
+    end
+    local function baseline(owner)
+        local ok,tracks=pcall(function() return owner:GetPlayingAnimationTracks() end)
+        if ok then for _,track in ipairs(tracks) do safelyPlayed(owner,track,true) end
+        else issue(take,"Не получены уже играющие анимации: "..tostring(tracks)) end
+    end
+    local function watchAnimator(object)
+        if not object:IsA("Animator") or animators[object] then return end
+        animators[object]=true
+        bind(object.AnimationPlayed,function(track) safelyPlayed(object,track,false) end)
+        if active() then baseline(object) end
+    end
+    local function watchCharacter(character)
+        local function visit(object) watchAnimator(object);for _,child in ipairs(object:GetChildren()) do visit(child) end end
+        visit(character);listen(character.DescendantAdded,watchAnimator)
+    end
+    if player.Character then watchCharacter(player.Character) end
+    listen(player.CharacterAdded,watchCharacter)
+    local function sampleAll(event)
+        trace:eachActive(function(track) sampleTrack(track,event) end)
+    end
+    state.sampleAnimations=sampleAll
+    local lastHeartbeat
+    local ok,err=pcall(function()
+        listen(game:GetService("RunService").Heartbeat,function()
+            if not active() then return end
+            local time=os.clock()-take.Clock
+            if lastHeartbeat then stats.MaxHeartbeatGap=math.max(stats.MaxHeartbeatGap,time-lastHeartbeat) end
+            lastHeartbeat=time;stats.HeartbeatFrames=stats.HeartbeatFrames+1
+            sampleAll("heartbeat")
+        end)
+        take.AnimationTrace.HeartbeatConnected=true
+    end)
+    if not ok then issue(take,"Heartbeat анимаций недоступен: "..tostring(err)) end
+    return function() for owner in pairs(animators) do baseline(owner) end end
+end
 function state.start(meta)
     assert(not state.closed and not state.active,"Запись уже идёт или панель закрыта")
     assert(not state.needsReconnect,"Нужно переподключиться после ошибки восстановления")
+    assert(type(Core.animationTrace)=="function","Обновлённое ядро ещё не загрузилось: закрой панель и повтори запуск")
     meta=Core.slot(meta)
     state.serial=(state.serial or 0)+1
     local take={Id=state.serial,Meta=meta,Rows={},Raw={},Animations={},Issues={},Counts={},Clock=os.clock()}
-    state.current=take;state.hooks={};state.liveTracks={};invalidate()
+    state.current=take;state.hooks={};invalidate()
     selectFXDecoder(take)
     if state.needsReconnect then
         take.Duration=0;take.Hooks=hookSummary();take.Clock=nil;state.takes[#state.takes+1]=take;state.current=nil
@@ -299,44 +404,18 @@ function state.start(meta)
     take.RemoteSubscriptions=0;for _ in pairs(watched) do take.RemoteSubscriptions=take.RemoteSubscriptions+1 end
     assert(take.RemoteSubscriptions>0,"Нет событий SFX/PARTICLE/FX")
     local catalog,assetId=animationCatalog(take)
-    local animators={}
-    local function watchAnimator(object)
-        if not object:IsA("Animator") or animators[object] then return end
-        animators[object]=true
-        listen(object.AnimationPlayed,function(track)
-            if not state.active or not player.Character or not object:IsDescendantOf(player.Character) then return end
-            local ok,err=pcall(function()
-                local id=track.Animation and track.Animation.AnimationId
-                local row={Time=observed(take),AnimationId=id,Speed=track.Speed,Looped=track.Looped,Length=track.Length,
-                    StartPosition=track.TimePosition,CatalogMatches=catalog[assetId(id)]}
-                take.Animations[#take.Animations+1]=row
-                state.liveTracks[#state.liveTracks+1]={Track=track,Row=row}
-                listen(track.Stopped,function() row.Stopped=os.clock()-take.Clock;row.FinalPosition=track.TimePosition end)
-            end)
-            if not ok then issue(take,"Метаданные анимации: "..tostring(err)) end
-        end)
-    end
-    local function watchCharacter(character)
-        local function visit(object) watchAnimator(object);for _,child in ipairs(object:GetChildren()) do visit(child) end end
-        visit(character);listen(character.DescendantAdded,watchAnimator)
-    end
-    if player.Character then watchCharacter(player.Character) end
-    listen(player.CharacterAdded,watchCharacter)
+    local baseline=installAnimationTrace(take,catalog,assetId)
     take.Clock=os.clock();state.active=true
+    baseline()
     counter.Text="Записывается: "..meta.Name.." · "..meta.Phase
     status("ГОТОВО. "..(take.FXMode=="native-packed" and "FX читаются прямо из пакетов. " or "FX: резервный перехват BuilderFX. ").."Выполни одно действие и закончи дубль после его завершения. При зацикленной ауре не жди остановки счётчика.")
 end
 function state.stop()
     assert(state.active,"Нет активной записи")
+    if state.sampleAnimations then state.sampleAnimations("record-stop") end
     state.active=false;local take=state.current;take.Duration=os.clock()-take.Clock
-    for _,item in ipairs(state.liveTracks or {}) do
-        local ok,err=pcall(function()
-            item.Row.PositionAtRecordStop=item.Track.TimePosition;item.Row.SpeedAtRecordStop=item.Track.Speed
-            item.Row.LengthAtRecordStop=item.Track.Length
-        end)
-        if not ok then issue(take,"Остановка метаданных анимации: "..tostring(err)) end
-    end
-    state.liveTracks={}
+    if state.animationTrace then state.animationTrace:finish(take.Duration) end
+    state.animationTrace=nil;state.sampleAnimations=nil
     stopConnections();restoreHooks();take.Hooks=hookSummary();state.hooks={}
     if (take.Counts.FX or 0)>0 and (take.Counts.DecodedFX or 0)==0 then
         issue(take,"FX-пакеты получены, но распакованные параметры не перехвачены; меши и прочие FX не экспортированы")
@@ -367,7 +446,7 @@ function state.save()
     assert(#state.takes+#state.discarded>0,"Нет дублей")
     state.saved=false
     state.fileBase=state.fileBase or("zero_jjs_session_"..os.time().."_"..Http:GenerateGUID(false):gsub("[^%w]",""))
-    local report={Format="ZeroJJSSegmentedRecordingV1",Version="0.2.1",PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,
+    local report={Format="ZeroJJSSegmentedRecordingV1",Version="0.3.0",PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,
         OriginalMovesetRecovered=false,GameplayRecovered=false,NeedsReconnect=state.needsReconnect or false,
         Takes=state.takes,Discarded=state.discarded,Conversion=state.report,OutgoingRequests=0}
     exactWrite(state.fileBase..".json",Http:JSONEncode(report))
