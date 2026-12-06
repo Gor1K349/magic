@@ -1,4 +1,6 @@
-# zero JJS Builder 0.1.8
+# zero JJS Builder 0.1.9
+
+Новые возможности 0.1.9: [выделение, групповые действия и фото](docs/BUILDER_SELECTION_PHOTO.md). Локальная нейросетевая генерация пока не проверена; установка — [photo/README.md](photo/README.md).
 
 Самостоятельный AutoBuilder для Jujutsu Shenanigans: сохранение Buildable и физических logic blocks, загрузка `.autov2`, предпросмотр, управление положением и пакетная постройка. Исходники открыты, стороннего AutoBuilder и внешней UI-библиотеки нет.
 

@@ -1,4 +1,4 @@
--- zero JJS Builder 0.1.8; standalone, no upstream AutoBuilder code or UI library.
+-- zero JJS Builder 0.1.9; standalone, no upstream AutoBuilder code or UI library.
 local PROFILE={PlaceId=9391468976,PlaceVersion=3695,Timeout=8,RetryCount=2}
 local MODES={Normal={Delay=0.08,Window=1,Batch=1},Rapid={Delay=0.04,Window=2,Batch=16},Batch={Delay=0.03,Window=4,Batch=48}}
 assert(game.PlaceId==PROFILE.PlaceId,"zero: открой Jujutsu Shenanigans")
@@ -44,7 +44,7 @@ if type(isfile)=="function"and isfile(configPath)then
         end
     end
 end
-local state={busy=false,paused=false,cancel=false,created={},data=nil,preview=nil,connections={},lastReport=nil}
+local state={currentBuildParts={},busy=false,paused=false,cancel=false,created={},data=nil,preview=nil,connections={},lastReport=nil}
 env.ZeroJJSBuilder=state
 local gui=Instance.new("ScreenGui")
 gui.Name,gui.ResetOnSpawn,gui.DisplayOrder="ZeroJJSBuilder",false,104
@@ -61,7 +61,7 @@ local function widget(parent,class,text,x,y,w,h)
     v.Text,v.TextWrapped,v.Parent=text,true,parent
     return v
 end
-local title=widget(panel,"TextButton","zero | JJS Builder 0.1.8",14,10,406,34)
+local title=widget(panel,"TextButton","zero | JJS Builder 0.1.9",14,10,406,34)
 title.BackgroundTransparency=1
 local minimizeButton=widget(panel,"TextButton","—",436,10,36,34)
 local closeButton=widget(panel,"TextButton","×",478,10,36,34)
@@ -70,10 +70,10 @@ local status=widget(panel,"TextLabel","Готово. Загрузи файл и�
 status.BackgroundTransparency=1
 local details=widget(panel,"TextLabel","",14,542,502,45);details.BackgroundTransparency=1
 local bodies,tabs={},{ }
-for i,name in ipairs({"Build","Stealer","Compare","Options"})do
-    tabs[name]=widget(panel,"TextButton",name,14+(i-1)*127,54,121,36)
-    local body=Instance.new(name=="Options"and"ScrollingFrame"or"Frame");body.Size,body.Position=UDim2.fromOffset(502,370),UDim2.fromOffset(14,100)
-    if name=="Options"then body.CanvasSize=UDim2.fromOffset(0,540);body.ScrollBarThickness=6;body.BorderSizePixel=0 end
+for i,name in ipairs({"Build","Stealer","Select","Photo","Compare","Options"})do
+    tabs[name]=widget(panel,"TextButton",name,14+(i-1)*85,54,79,36)
+    local body=Instance.new((name=="Options"or name=="Select")and"ScrollingFrame"or"Frame");body.Size,body.Position=UDim2.fromOffset(502,370),UDim2.fromOffset(14,100)
+    if name=="Options"or name=="Select"then body.CanvasSize=UDim2.fromOffset(0,540);body.ScrollBarThickness=6;body.BorderSizePixel=0 end
     body.BackgroundTransparency,body.Visible,body.Parent=1,name=="Build",panel;bodies[name]=body
 end
 local function connect(signal,fn)local c=signal:Connect(fn);state.connections[#state.connections+1]=c;return c end
@@ -276,7 +276,7 @@ local createMany=makeCreateQueue({
     create=function(r)send({n=3,"Create",r.Name,r.CFrame.Position},function()Journal.BeforeCreate(r)end)end,
     owned=function(p,r)
         state.created[#state.created+1]=p;state.job.ConfirmedCreated=(state.job.ConfirmedCreated or 0)+1
-        Journal.Bind(p,r,true)
+        Journal.Bind(p,r,true);state.currentBuildParts[p]=true
     end,
     progress=function(i,n)progress(state.phase or "Создание",i,n)end,
     unacknowledged=function(pending)
@@ -326,7 +326,7 @@ local function acquire(requests)
         if found.Status=="Matched"then
             assert(live(found.Part),"Existing block disappeared: "..r.Key)
             result[i]=found.Part
-            state.reusedParts[found.Part]=true
+            state.reusedParts[found.Part]=true;state.currentBuildParts[found.Part]=true
             if not state.settingsOnly then Journal.Bind(found.Part,r,false)end
             state.job.Reused=(state.job.Reused or 0)+1
         else
@@ -393,10 +393,11 @@ local function captureCount(parts,logic)
         checkpoint(false);task.wait()
     end
 end
-local function snapshotLogic(parts)
+local function snapshotLogic(parts,selected)
     local bundle={Format=Logic.Profile.Format,Source={PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,ClientVisibleOnly=true},Blocks={},References={}}
     local ids={}
     for _,p in ipairs(logicRoot:GetChildren())do
+        if not selected or selected[p]then
         gate();assert(p:IsA("Part"),"Unsupported logic root: "..p.ClassName)
         local b={Name=p.Name,ClassName=p.ClassName,SourceId=#bundle.Blocks+1,WorldCFrame=components(p.CFrame),Size=pack(p.Size).values,Color=pack(p.Color).values,Attributes={}}
         for k,v in pairs(p:GetAttributes())do if k~="ZeroJJSBuildSlot"then
@@ -413,18 +414,19 @@ local function snapshotLogic(parts)
         end
         bundle.Blocks[#bundle.Blocks+1]=b;ids[p]=b.SourceId
         captureCount(parts or 0,#bundle.Blocks)
+        end
     end
     local folder=workspace:FindFirstChild("LogicData");folder=folder and folder:FindFirstChild("CustomChar")
     if folder then for _,r in ipairs(folder:GetChildren())do if r:IsA("ObjectValue")and ids[r.Value]then bundle.References[#bundle.References+1]={Name=r.Name,TargetSourceId=ids[r.Value]}end end end
     return bundle
 end
-local function snapshot()
+local function snapshot(selected)
     assert(not workspace.StreamingEnabled,"StreamingEnabled: полнота карты не подтверждена; сохранение остановлено")
     local data={Format="ZeroJJSMapV1",Source={PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion},UseWorldCoordinates=true,Parts={},Decals={}}
     for _,root in ipairs({coreRoot,destructRoot})do
         for _,p in ipairs(root:GetDescendants())do
             gate()
-            if p:IsA("BasePart")then
+            if p:IsA("BasePart")and(not selected or selected[p])then
                 local rec={ClassName=p.ClassName,CFrame=components(p.CFrame),Size=pack(p.Size).values,Color=pack(p.Color).values,Material=p.Material.Name,Transparency=p.Transparency,Reflectance=p.Reflectance,CanCollide=p.CanCollide,CastShadow=p.CastShadow,Breakable=root==destructRoot}
                 if p:IsA("Part")then rec.Shape=p.Shape.Name end
                 if p:IsA("SpawnLocation")then rec.Neutral=p.Neutral;rec.Shape=p.Shape.Name end
@@ -437,7 +439,14 @@ local function snapshot()
             end
         end
     end
-    if config.CopyLogicBlocks then data.LogicBlocks=snapshotLogic(#data.Parts)end
+    if config.CopyLogicBlocks then data.LogicBlocks=snapshotLogic(#data.Parts,selected)end
+    if selected then
+        local requested=0;for p in pairs(selected)do assert(live(p),"Выделенный объект исчез до сохранения");requested=requested+1 end
+        local included=#data.Parts+(data.LogicBlocks and #data.LogicBlocks.Blocks or 0)
+        assert(included>0,"Выделение пусто; для logic включи Copy Logic Blocks")
+        data.SelectionCapture={Requested=requested,Included=included,ChannelsPreserved=true,ExternalLinksMayBeOmitted=true}
+        state.job.SelectionCapture=data.SelectionCapture
+    end
     if not config.SaveWorldPosition then
         -- Normalize the complete map together while retaining compatible world CFs.
         local origin=data.Parts[1]and cf(data.Parts[1].CFrame)or(data.LogicBlocks and data.LogicBlocks.Blocks[1]and cf(data.LogicBlocks.Blocks[1].WorldCFrame))or CFrame.new()
@@ -525,7 +534,7 @@ local function run(label,fn,isBuild)
     state.busy,state.cancel,state.paused=true,false,false
     Journal.Deactivate();state.acquireMatches=nil;state.settingsOnly=false;state.reusedParts={}
     state.job={Format="ZeroJJSReportV1",Operation=label,PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,StartedAt=os.time(),PausedSeconds=0,Commands=0,Retries=0,AdaptiveDelay=config.Delay,Success=false,OwnedAtStart=#state.created}
-    state.job.AppVersion="0.1.8";Memory.Sample(true)
+    state.job.AppVersion="0.1.9";Memory.Sample(true)
     local started=os.clock()
     task.spawn(function()
         local ok,result=pcall(fn)
@@ -731,16 +740,19 @@ connect(offsetBox.FocusLost,idle(function()
     config.Offset=values
     previewClear();state.auditScan=nil;state.auditSelected={};auditRender()
 end))
-connect(loadButton.MouseButton1Click,function()run("Загрузка",function()
-    local path=filename.Text:match("^%s*(.-)%s*$");assert(path~="","Укажи имя файла")
+local function loadCurrent(requestedPath)
+    run("Загрузка",function()
+    local path=(requestedPath or filename.Text):match("^%s*(.-)%s*$");assert(path~="","Укажи имя файла")
     local raw=readfile(path)
     local data=Http:JSONDecode(raw);local plan=planFor(data)
-    state.data,state.sourceRaw,state.sourceFile=data,raw,path
+    state.data,state.sourceRaw,state.sourceFile=data,raw,path;filename.Text=path
     state.auditScan=nil;state.auditSelected={};auditRender()
     if data.ZeroNormalized then config.OriginalPosition=false;originalPosition.Text="[ ] Original Position"end
     preview()
     return {Loaded=true,File=path,Parts=plan.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0,GeometryDefaults=plan.GeometryDefaults,Skipped=plan.Skipped,SkippedParts=plan.SkippedParts,SkippedDecals=plan.SkippedDecals,SkippedSettings=plan.SkippedSettings}
-end)end)
+end)
+end
+connect(loadButton.MouseButton1Click,function()loadCurrent()end)
 connect(listButton.MouseButton1Click,idle(function()
     assert(type(listfiles)=="function","listfiles unavailable")
     local names={};for _,path in ipairs(listfiles(""))do if(path:match("%.autov2$")or path:match("%.zerojjs$"))and not path:find("zero_jjs_resume_source_",1,true)then names[#names+1]=path end end
@@ -749,17 +761,18 @@ connect(listButton.MouseButton1Click,idle(function()
     state.fileIndex=((state.fileIndex or 0)%#names)+1;filename.Text=names[state.fileIndex]
     log("Файл "..state.fileIndex.." / "..#names..". Нажми List Files ещё раз для следующего.")
 end))
-connect(saveButton.MouseButton1Click,function()run("Сохранение",function()
+local function saveCurrent(selected,requestedName)
+    run("Сохранение",function()
     state.releaseCaches()
-    local data=snapshot()
+    local data=snapshot(selected)
     local restorable,restoreError=pcall(Transfer.Validate,data,{MaxObjects=config.MaxObjects})
     gate()
     local partialOK,partialPlan=pcall(function()local _,plan=Transfer.Validate(data,{SkipUnsupportedParts=true,MaxObjects=config.MaxObjects});return plan end)
     gate()
-    data.ExporterVersion="0.1.8"
+    data.ExporterVersion="0.1.9"
     data.RestoreValidation={Pass=restorable,Error=not restorable and tostring(restoreError)or nil}
     data.PartialRestoreValidation={Pass=partialOK,Skipped=partialOK and partialPlan.Skipped or nil,Error=not partialOK and tostring(partialPlan)or nil}
-    local name=saveName.Text:match("^%s*(.-)%s*$")
+    local name=(requestedName or saveName.Text):match("^%s*(.-)%s*$")
     if name==""then name="zero_jjs_map_"..os.time().."_"..Http:GenerateGUID(false):sub(1,8)..".autov2"end
     assert(not name:find("[/\\:]"),"Укажи только имя файла без папки")
     if not name:match("%.autov2$")then name=name..".autov2"end
@@ -772,7 +785,9 @@ connect(saveButton.MouseButton1Click,function()run("Сохранение",functi
     state.data,state.sourceRaw,state.sourceFile=data,raw,name
     log("Сохранён файл: "..name)
     return {Saved=true,File=name,Parts=#data.Parts,LogicBlocks=data.LogicBlocks and #data.LogicBlocks.Blocks or 0,Restorable=restorable,RestoreError=not restorable and tostring(restoreError)or nil,CanBuildWithSkips=config.SkipUnsupportedParts and partialOK,SkippedParts=partialOK and partialPlan.SkippedParts or 0,SkippedDecals=partialOK and partialPlan.SkippedDecals or 0,SkippedSettings=partialOK and partialPlan.SkippedSettings or 0}
-end)end)
+end)
+end
+connect(saveButton.MouseButton1Click,function()saveCurrent()end)
 connect(buildButton.MouseButton1Click,function()run("Постройка",function()
     assert(state.data,"Сначала Load File")
     local stats={Parts=#state.data.Parts,LogicBlocks=0,ImageIDs=0,Dicts=0}
@@ -857,6 +872,27 @@ connect(UIS.InputChanged,function(input)
     end
 end)
 connect(UIS.InputEnded,function(input)if drag and input.UserInputType==drag.Type then drag=nil end end)
+local SelectionUI=makeSelectionUI({state=state,body=bodies.Select,widget=widget,connect=connect,idle=idle,run=run,gate=gate,player=player,log=log,progress=progress,candidates=candidates,live=live,apply=apply,logicMatches=logicMatches,poseMatches=poseMatches,color=color,components=components,decode=function(v)return Http:JSONDecode(v)end,encode=function(v)return Http:JSONEncode(v)end,write=writefile,save=saveCurrent,logicRoot=logicRoot,destructRoot=destructRoot},Logic)
+local priorRelease=state.releaseCaches
+state.releaseCaches=function()priorRelease();SelectionUI.Release()end
+do
+    local photo=bodies.Photo
+    local hint=widget(photo,"TextLabel","Фото обрабатывается локальной программой на ПК.\n1. Запусти node photo/server.cjs.\n2. Открой http://127.0.0.1:8765.\n3. Выбери фото → создай → скачай .autov2.\n4. Перенеси файл в Potassium/workspace.",0,0,502,140);hint.BackgroundTransparency=1
+    local path=widget(photo,"TextBox","",0,154,502,36)
+    path.PlaceholderText="Имя скачанного zero_photo_....autov2";path.ClearTextOnFocus=false
+    local find=widget(photo,"TextButton","Найти файл фото в workspace",0,202,502,36)
+    local open=widget(photo,"TextButton","Загрузить для Build",0,250,502,40)
+    local copy=widget(photo,"TextButton","Скопировать адрес обработчика",0,302,502,36)
+    connect(find.MouseButton1Click,idle(function()
+        assert(type(listfiles)=="function","listfiles unavailable")
+        local files={};for _,p in ipairs(listfiles(""))do if p:match("zero_photo_[^/\\]+%.autov2$")then files[#files+1]=p end end
+        table.sort(files);assert(#files>0,"Сначала скачай .autov2 и перенеси в workspace")
+        state.photoIndex=((state.photoIndex or 0)%#files)+1;path.Text=files[state.photoIndex]
+        log("Фото-файл "..state.photoIndex.." / "..#files)
+    end))
+    connect(open.MouseButton1Click,idle(function()assert(path.Text~="","Укажи имя файла");loadCurrent(path.Text);for n,b in pairs(bodies)do b.Visible=n=="Build"end end))
+    connect(copy.MouseButton1Click,idle(function()assert(type(setclipboard)=="function","Открой http://127.0.0.1:8765 в браузере");setclipboard("http://127.0.0.1:8765");log("Адрес обработчика скопирован")end))
+end
 local minimized=false
 local function setMinimized(value)
     minimized=value;panel.Visible=not value;restoreButton.Visible=value
@@ -871,7 +907,7 @@ connect(restoreButton.MouseButton1Click,function()setMinimized(false)end)
 connect(title.MouseButton2Click,function()setMinimized(not minimized)end)
 state.close=function()
     if state.busy then state.cancel=true;state.paused=false;log("Остановка; после завершения нажми закрыть ещё раз");return end
-    checkpoint(true);auditClear();previewClear();for _,c in ipairs(state.connections)do c:Disconnect()end
+    checkpoint(true);SelectionUI.Release();auditClear();previewClear();for _,c in ipairs(state.connections)do c:Disconnect()end
     gui:Destroy();if env.ZeroJJSBuilder==state then env.ZeroJJSBuilder=nil end
 end
 connect(closeButton.MouseButton1Click,state.close)

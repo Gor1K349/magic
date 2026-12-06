@@ -1,0 +1,9 @@
+{
+  "TripoSR": "107cefdc244c39106fa830359024f6a2f1c78871",
+  "Model": "5b521936b01fbe1890f6f9baed0254ab6351c04a",
+  "DINO": "f205d5d8e640a89a2b8ef0369670dfc37cc07fc2",
+  "Device": "cuda:0",
+  "ChunkSize": 2048,
+  "MeshResolution": 192,
+  "MinimumFreeVRAMMB": 6500
+}

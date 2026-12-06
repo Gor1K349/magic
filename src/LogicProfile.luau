@@ -47,6 +47,7 @@ return function(D)
     -- Keep it in the save/report, never invent a remote command for it.
     local capturedOnly={NPC={Trig=true}}
     local colors={Mesh=true,Team=true,Move=true,PointLight=true,SpotLight=true,SurfaceLight=true}
+    function E.ColorSupported(name)return colors[name]==true end
     local function finite(v) return type(v)=="number" and v==v and math.abs(v)<math.huge end
     function E.EncodeNumber(v)
         if type(v)~="number"or finite(v)then return v end

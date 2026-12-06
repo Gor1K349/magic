@@ -37,8 +37,8 @@ const runtime=src('Runtime');
 const pack=runtime.slice(runtime.indexOf('local function pack('),runtime.indexOf('local function cframeMatches('));
 const normalize=runtime.slice(runtime.indexOf('safeNumbers=function('),runtime.indexOf('local function gate('));
 const snapshot=runtime.slice(runtime.indexOf('local function captureCount('),runtime.indexOf('local function previewClear('));
-const save=runtime.slice(runtime.indexOf('connect(saveButton.MouseButton1Click'),runtime.indexOf('connect(buildButton.MouseButton1Click'));
-const load=runtime.slice(runtime.indexOf('connect(loadButton.MouseButton1Click'),runtime.indexOf('connect(listButton.MouseButton1Click'));
+const save=runtime.slice(runtime.indexOf('local function saveCurrent('),runtime.indexOf('connect(buildButton.MouseButton1Click'));
+const load=runtime.slice(runtime.indexOf('local function loadCurrent('),runtime.indexOf('connect(listButton.MouseButton1Click'));
 const planFor=runtime.slice(runtime.indexOf('local function planFor('),runtime.indexOf('local function captureCount('));
 const fixture=String.raw`
 local Logic=PROFILE({decode=DECODE,compress=function(s)return "Z:"..s end})
@@ -50,6 +50,7 @@ local workspace={StreamingEnabled=false,FindFirstChild=function()end}
 local waits,cancelled=0,false
 local task={wait=function()waits=waits+1 end}
 local function gate()assert(not cancelled,"cancelled")end
+local function live(p)return p~=nil end
 local function log()end
 local function checkpoint()end
 local Memory={Sample=function()end}
@@ -133,6 +134,16 @@ saveTrigger()
 assert(result.Saved and result.Restorable and result.Parts==1)
 assert(DECODE(files[result.File]).Parts[1].TrussStyle=="AlternatingSupports")
 assert(DECODE(files[result.File]).Parts[1].Shape==nil)
+local second={};for k,v in pairs(truss)do second[k]=v end
+second.CFrame={values={11,20,30,1,0,0,0,1,0,0,0,1}}
+second.GetChildren=function()return{{IsA=function(_,c)return c=="Decal"end,Texture="rbxassetid://00123",Face={Name="Front"},Transparency=0.2,Color3={NativeType="Color3",R=1,G=0,B=0}}}end
+coreRoot={GetDescendants=function()return{truss,second}end}
+local subset=snapshot({[second]=true,[nodes[1]]=true,[nodes[114]]=true})
+assert(#subset.Parts==1 and subset.Parts[1].CFrame[1]==11)
+assert(#subset.Decals==1 and subset.Decals[1].PartIndex==1 and subset.Decals[1].Texture=="rbxassetid://00123")
+assert(#subset.LogicBlocks.Blocks==2 and subset.LogicBlocks.Blocks[2].WorldCFrame[1]==114)
+assert(subset.LogicBlocks.Blocks[2].SourceId==2 and subset.LogicBlocks.Blocks[2].Attributes.DMG==2)
+assert(subset.SelectionCapture.Requested==3 and subset.SelectionCapture.Included==3)
 coreRoot=destructRoot
 -- Infinity is not silently allowed as an asset ID or mesh scale.
 local bad={Format="ZeroPhysicalLogicV1",Source={PlaceId=9391468976,PlaceVersion=3695},Blocks={{Name="Mesh",ClassName="Part",WorldCFrame={0,0,0,1,0,0,0,1,0,0,0,1},Size={1,1,1},Attributes={DMG=Logic.EncodeNumber(math.huge)}}}}
