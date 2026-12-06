@@ -2,6 +2,13 @@
 return function(D,Logic)
     local T={}
     local function finite(v)return type(v)=="number" and v==v and math.abs(v)<math.huge end
+    function T.CheckCount(parts,logic,maxObjects)
+        if maxObjects==nil then maxObjects=0 end
+        assert(finite(maxObjects)and maxObjects>=0 and maxObjects%1==0,"MaxObjects must be a non-negative integer; 0 disables the count limit")
+        local total=parts+logic
+        assert(maxObjects==0 or total<=maxObjects,"Map object limit exceeded: "..total.." > "..maxObjects.." (geometry="..parts..", logic="..logic.."). Change the object limit in Options; no truncated save was written.")
+        return total
+    end
     local function tuple(v,n)
         assert(type(v)=="table" and #v==n,"Invalid vector length")
         for i=1,n do assert(finite(v[i]),"Invalid vector component")end
@@ -16,7 +23,8 @@ return function(D,Logic)
             plan[key]=plan[key]+1
         end
         assert(type(data)=="table" and type(data.Parts)=="table","Missing Parts")
-        assert(#data.Parts<=20000,"Geometry count exceeds configured limit")
+        local logicCount=type(data.LogicBlocks)=="table"and type(data.LogicBlocks.Blocks)=="table"and #data.LogicBlocks.Blocks or 0
+        T.CheckCount(#data.Parts,logicCount,options.MaxObjects)
         assert(data.UseWorldCoordinates==true,"Only world-coordinate .autov2 files are supported")
         for i,p in ipairs(data.Parts)do
             local label="Part "..i

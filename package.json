@@ -1,6 +1,6 @@
 {
   "name": "zero-jjs-builder",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "description": "Standalone JJS map saver and verified build queue",
   "engines": {
@@ -8,10 +8,10 @@
   },
   "scripts": {
     "build": "node build.cjs",
-    "test": "node tests/smoke.cjs && node tests/ack.cjs && node tests/reconcile.cjs && node tests/save-memory.cjs"
+    "test": "node tests/smoke.cjs && node tests/ack.cjs && node tests/reconcile.cjs && node tests/save-memory.cjs --large"
   },
   "devDependencies": {
-    "fengari": "0.1.6"
+    "fengari": "0.1.4"
   },
   "overrides": {
     "readline-sync": "1.4.10",

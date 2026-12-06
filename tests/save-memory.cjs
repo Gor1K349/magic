@@ -36,21 +36,23 @@ const src=name=>fs.readFileSync(path.join(__dirname,'..','src',name+'.luau'),'ut
 const runtime=src('Runtime');
 const pack=runtime.slice(runtime.indexOf('local function pack('),runtime.indexOf('local function cframeMatches('));
 const normalize=runtime.slice(runtime.indexOf('safeNumbers=function('),runtime.indexOf('local function gate('));
-const snapshot=runtime.slice(runtime.indexOf('local function snapshotLogic('),runtime.indexOf('local function previewClear('));
+const snapshot=runtime.slice(runtime.indexOf('local function captureCount('),runtime.indexOf('local function previewClear('));
 const save=runtime.slice(runtime.indexOf('connect(saveButton.MouseButton1Click'),runtime.indexOf('connect(buildButton.MouseButton1Click'));
 const load=runtime.slice(runtime.indexOf('connect(loadButton.MouseButton1Click'),runtime.indexOf('connect(listButton.MouseButton1Click'));
-const planFor=runtime.slice(runtime.indexOf('local function planFor('),runtime.indexOf('local function snapshotLogic('));
+const planFor=runtime.slice(runtime.indexOf('local function planFor('),runtime.indexOf('local function captureCount('));
 const fixture=String.raw`
 local Logic=PROFILE({decode=DECODE,compress=function(s)return "Z:"..s end})
 local Transfer=TRANSFER({materialExists=function()return true end},Logic)
 local state={job={},releaseCaches=function()end}
 local game={PlaceId=9391468976,PlaceVersion=3695}
-local PROFILE={MaxParts=20000}
-local config={CopyLogicBlocks=true,SaveWorldPosition=true,SkipUnsupportedParts=true}
+local config={CopyLogicBlocks=true,SaveWorldPosition=true,SkipUnsupportedParts=true,MaxObjects=0}
 local workspace={StreamingEnabled=false,FindFirstChild=function()end}
-local task={wait=function()end}
-local function gate()end
+local waits,cancelled=0,false
+local task={wait=function()waits=waits+1 end}
+local function gate()assert(not cancelled,"cancelled")end
 local function log()end
+local function checkpoint()end
+local Memory={Sample=function()end}
 local function typeof(v)return type(v)=="table"and v.NativeType or type(v)end
 local function components(v)return v.values end
 local safeNumbers
@@ -60,7 +62,8 @@ local Http={JSONDecode=function(_,s)return DECODE(s)end,JSONEncode=function(_,v)
 local os={time=function()return 1000 end}
 local function isfile(name)return files[name]~=nil end
 local function readfile(name)return assert(files[name])end
-local function writefile(name,value)files[name]=value end
+local writes=0
+local function writefile(name,value)files[name]=value;writes=writes+1 end
 local saveName={Text=""}
 local filename={}
 local saveButton={MouseButton1Click={}}
@@ -82,6 +85,7 @@ local coreRoot={GetDescendants=function()return{}end}
 local destructRoot=coreRoot
 local logicRoot={GetChildren=function()return nodes end}
 `+pack+normalize+snapshot+save+String.raw`
+local saveTrigger=trigger
 rawValue=math.huge;trigger()
 assert(result.Saved and not result.Restorable)
 local infFile=result.File
@@ -118,6 +122,9 @@ assert(state.sourceRaw==files[infFile])
 config.SkipUnsupportedParts=false
 assert(not pcall(trigger),"Strict load accepted an unsupported setting")
 config.SkipUnsupportedParts=true
+config.MaxObjects=113
+assert(not pcall(trigger),"Load ignored configured combined object limit")
+config.MaxObjects=0
 -- Infinity is not silently allowed as an asset ID or mesh scale.
 local bad={Format="ZeroPhysicalLogicV1",Source={PlaceId=9391468976,PlaceVersion=3695},Blocks={{Name="Mesh",ClassName="Part",WorldCFrame={0,0,0,1,0,0,0,1,0,0,0,1},Size={1,1,1},Attributes={DMG=Logic.EncodeNumber(math.huge)}}}}
 assert(not pcall(Logic.Validate,bad))
@@ -131,12 +138,60 @@ now=0.3;assert(not budget.Allow()and pauses==1 and job.PeakMemoryMB==5000)
 limit=6000;assert(budget.Allow())
 limit=0;used=10000;now=1;assert(budget.Allow())
 fail=true;now=2;assert(budget.Allow()and job.MemorySensorUnavailable)
+`+(process.argv.includes('--large')?String.raw`
+-- Exercise the real capture, JSON write/readback, and Load callbacks beyond
+-- both previous ceilings; no source data or tail records may be discarded.
+local vector={NativeType="Vector3",X=1,Y=1,Z=1}
+local white={NativeType="Color3",R=1,G=1,B=1}
+local function isPart(_,class)return class=="Part"or class=="BasePart"end
+local function noChildren()return{}end
+local function noChild()end
+local function attributes()return {DMG=1}end
+local geometry={}
+for i=1,20001 do
+    geometry[i]={ClassName="Part",CFrame={values={i,0,0,1,0,0,0,1,0,0,0,1}},Size=vector,Color=white,Material={Name="Plastic"},Shape={Name="Block"},Transparency=0,Reflectance=0,CanCollide=true,CastShadow=true,IsA=isPart,GetChildren=noChildren}
+end
+coreRoot={GetDescendants=function()return geometry end}
+nodes={}
+for i=1,10001 do
+    nodes[i]={Name="NPC",ClassName="Part",CFrame={values={i,100,0,1,0,0,0,1,0,0,0,1}},Size=vector,Color=white,IsA=isPart,FindFirstChild=noChild,GetAttributes=attributes}
+end
+local beforeWaits=waits
+saveTrigger()
+assert(result.Saved and result.Restorable and result.Parts==20001 and result.LogicBlocks==10001)
+assert(waits-beforeWaits>=300,"Large capture did not yield to the game scheduler")
+assert(state.job.CaptureCounts.Total==30002 and state.job.CaptureCounts.MaxObjects==0)
+local largeFile=result.File
+local archive=DECODE(files[largeFile])
+assert(#archive.Parts==20001 and #archive.LogicBlocks.Blocks==10001)
+assert(archive.Parts[20001].CFrame[1]==20001 and archive.LogicBlocks.Blocks[10001].SourceId==10001)
+assert(archive.LogicBlocks.Blocks[10001].WorldCFrame[1]==10001)
+filename.Text=largeFile;trigger()
+assert(result.Loaded and result.Parts==20001 and result.LogicBlocks==10001)
+assert(state.sourceRaw==files[largeFile])
+assert(Transfer.CheckCount(20001,10001,30002)==30002)
+assert(not pcall(Transfer.CheckCount,20001,10001,30001))
+assert(not pcall(Transfer.CheckCount,1,1,-1))
+assert(not pcall(Transfer.CheckCount,1,1,false))
+assert(not pcall(Transfer.CheckCount,1,1,math.huge))
+assert(not pcall(Transfer.CheckCount,1,1,1.5))
+local beforeWrites=writes
+config.MaxObjects=10
+assert(not pcall(saveTrigger)and writes==beforeWrites,"An object limit produced a truncated saved map")
+assert(state.job.CaptureCounts.Total==11)
+config.MaxObjects=0
+task.wait=function()cancelled=true end
+assert(not pcall(saveTrigger)and writes==beforeWrites,"Cancellation during capture wrote a partial map")
+cancelled=false
+assert(files[largeFile]==state.sourceRaw,"Failed save altered an existing archive")
+`:'')+String.raw`
 return "PASS: actual Save/Load callbacks preserve NPC 114 inf/nan/bool; partial load succeeds with exact source and skip report; strict load still rejects; JSON/readback and unique filenames; memory guard"
 `;
 const code='local PROFILE=(function()\n'+src('LogicProfile')+'\nend)()\nlocal TRANSFER=(function()\n'+src('Transfer')+'\nend)()\nlocal MEMORY=(function()\n'+src('MemoryBudget')+'\nend)()\n'+fixture;
 let status=laux.luaL_loadstring(L,to_luastring(code));if(status===lua.LUA_OK)status=lua.lua_pcall(L,0,1,0);
 if(status!==lua.LUA_OK)throw Error(to_jsstring(lua.lua_tolstring(L,-1)));
 console.log(to_jsstring(lua.lua_tolstring(L,-1)));
+if(process.argv.includes('--large'))console.log('PASS: actual Save/Load with 20,001 geometry + 10,001 logic blocks; exact tail records/readback; combined optional limit; scheduler yields; no partial file on limit/cancel');
 const visibility=runtime.slice(runtime.indexOf('local minimized=false'),runtime.indexOf('connect(minimizeButton.MouseButton1Click'));
 const visibilityFixture=String.raw`
 math.clamp=function(v,a,b)return math.max(a,math.min(b,v))end

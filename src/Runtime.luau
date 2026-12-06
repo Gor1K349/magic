@@ -1,5 +1,5 @@
--- zero JJS Builder 0.1.6; standalone, no upstream AutoBuilder code or UI library.
-local PROFILE={PlaceId=9391468976,PlaceVersion=3695,Timeout=8,RetryCount=2,MaxParts=20000}
+-- zero JJS Builder 0.1.7; standalone, no upstream AutoBuilder code or UI library.
+local PROFILE={PlaceId=9391468976,PlaceVersion=3695,Timeout=8,RetryCount=2}
 local MODES={Normal={Delay=0.08,Window=1,Batch=1},Rapid={Delay=0.04,Window=2,Batch=16},Batch={Delay=0.03,Window=4,Batch=48}}
 assert(game.PlaceId==PROFILE.PlaceId,"zero: открой Jujutsu Shenanigans")
 assert(game.PlaceVersion==PROFILE.PlaceVersion,"zero: версия игры отличается от проверенного профиля 3695")
@@ -25,7 +25,7 @@ local coreRoot=assert(map:FindFirstChild("Core"),"Map.Core missing"):FindFirstCh
 local destructRoot=assert(map:FindFirstChild("Destructible"),"Map.Destructible missing"):FindFirstChild("Buildable")
 local logicRoot=assert(workspace:FindFirstChild("Logic"),"Workspace.Logic missing")
 assert(coreRoot and destructRoot,"Buildable folders missing")
-local config={Mode="Batch",Delay=0.03,CopyLogicBlocks=true,SaveWorldPosition=true,OriginalPosition=true,PreviewEnabled=true,Offset={0,0,-25},Rotation=0,RollbackOnError=false,GroundSnap=false,RollbackPolicyVersion=2,MaxMemoryMB=4096,SkipUnsupportedParts=true}
+local config={Mode="Batch",Delay=0.03,CopyLogicBlocks=true,SaveWorldPosition=true,OriginalPosition=true,PreviewEnabled=true,Offset={0,0,-25},Rotation=0,RollbackOnError=false,GroundSnap=false,RollbackPolicyVersion=2,MaxMemoryMB=4096,SkipUnsupportedParts=true,MaxObjects=0}
 local configPath="zero_jjs_builder_config.json"
 if type(isfile)=="function"and isfile(configPath)then
     local ok,saved=pcall(function()return Http:JSONDecode(readfile(configPath))end)
@@ -33,6 +33,7 @@ if type(isfile)=="function"and isfile(configPath)then
         if MODES[saved.Mode]then config.Mode=saved.Mode;config.Delay=MODES[saved.Mode].Delay end
         if type(saved.Delay)=="number"and saved.Delay>=0.01 and saved.Delay<=2 then config.Delay=saved.Delay end
         if type(saved.MaxMemoryMB)=="number"and(saved.MaxMemoryMB==0 or(saved.MaxMemoryMB>=512 and saved.MaxMemoryMB<=32768))then config.MaxMemoryMB=saved.MaxMemoryMB end
+        if type(saved.MaxObjects)=="number"and saved.MaxObjects>=0 and saved.MaxObjects<math.huge and saved.MaxObjects%1==0 then config.MaxObjects=saved.MaxObjects end
         if type(saved.Rotation)=="number"and saved.Rotation==saved.Rotation and math.abs(saved.Rotation)<=36000 then config.Rotation=saved.Rotation end
         if type(saved.Offset)=="table"and #saved.Offset==3 then
             local valid=true;for _,n in ipairs(saved.Offset)do if type(n)~="number"or n~=n or math.abs(n)>100000 then valid=false end end
@@ -60,7 +61,7 @@ local function widget(parent,class,text,x,y,w,h)
     v.Text,v.TextWrapped,v.Parent=text,true,parent
     return v
 end
-local title=widget(panel,"TextButton","zero | JJS Builder 0.1.6",14,10,406,34)
+local title=widget(panel,"TextButton","zero | JJS Builder 0.1.7",14,10,406,34)
 title.BackgroundTransparency=1
 local minimizeButton=widget(panel,"TextButton","—",436,10,36,34)
 local closeButton=widget(panel,"TextButton","×",478,10,36,34)
@@ -72,7 +73,7 @@ local bodies,tabs={},{ }
 for i,name in ipairs({"Build","Stealer","Compare","Options"})do
     tabs[name]=widget(panel,"TextButton",name,14+(i-1)*127,54,121,36)
     local body=Instance.new(name=="Options"and"ScrollingFrame"or"Frame");body.Size,body.Position=UDim2.fromOffset(502,370),UDim2.fromOffset(14,100)
-    if name=="Options"then body.CanvasSize=UDim2.fromOffset(0,490);body.ScrollBarThickness=6;body.BorderSizePixel=0 end
+    if name=="Options"then body.CanvasSize=UDim2.fromOffset(0,540);body.ScrollBarThickness=6;body.BorderSizePixel=0 end
     body.BackgroundTransparency,body.Visible,body.Parent=1,name=="Build",panel;bodies[name]=body
 end
 local function connect(signal,fn)local c=signal:Connect(fn);state.connections[#state.connections+1]=c;return c end
@@ -370,10 +371,20 @@ local Transfer=makeTransfer({
 },Logic)
 local function planFor(data,skip)
     if skip==nil then skip=config.SkipUnsupportedParts end
-    local _,plan=Transfer.Validate(data,{SkipUnsupportedParts=skip})
+    local _,plan=Transfer.Validate(data,{SkipUnsupportedParts=skip,MaxObjects=config.MaxObjects})
     return plan
 end
-local function snapshotLogic()
+local function captureCount(parts,logic)
+    local total=parts+logic
+    state.job.CaptureCounts={Parts=parts,LogicBlocks=logic,Total=total,MaxObjects=config.MaxObjects or 0}
+    Transfer.CheckCount(parts,logic,config.MaxObjects)
+    if total%100==0 then
+        Memory.Sample(false)
+        log("Сохранение: "..parts.." деталей, "..logic.." logic blocks")
+        checkpoint(false);task.wait()
+    end
+end
+local function snapshotLogic(parts)
     local bundle={Format=Logic.Profile.Format,Source={PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,ClientVisibleOnly=true},Blocks={},References={}}
     local ids={}
     for _,p in ipairs(logicRoot:GetChildren())do
@@ -392,7 +403,7 @@ local function snapshotLogic()
             b.Sound={SoundId=s.SoundId,Volume=s.Volume,RollOffMaxDistance=s.RollOffMaxDistance,Looped=s.Looped}
         end
         bundle.Blocks[#bundle.Blocks+1]=b;ids[p]=b.SourceId
-        if #bundle.Blocks%100==0 then task.wait()end
+        captureCount(parts or 0,#bundle.Blocks)
     end
     local folder=workspace:FindFirstChild("LogicData");folder=folder and folder:FindFirstChild("CustomChar")
     if folder then for _,r in ipairs(folder:GetChildren())do if r:IsA("ObjectValue")and ids[r.Value]then bundle.References[#bundle.References+1]={Name=r.Name,TargetSourceId=ids[r.Value]}end end end
@@ -412,12 +423,11 @@ local function snapshot()
                 for _,ch in ipairs(p:GetChildren())do
                     if ch:IsA("Decal")then data.Decals[#data.Decals+1]={PartIndex=#data.Parts,ClassName="Decal",Face=ch.Face.Name,Texture=ch.Texture,Transparency=ch.Transparency,Color3=pack(ch.Color3).values}end
                 end
-                assert(#data.Parts<=PROFILE.MaxParts,"Too many parts")
-                if #data.Parts%100==0 then task.wait()end
+                captureCount(#data.Parts,0)
             end
         end
     end
-    if config.CopyLogicBlocks then data.LogicBlocks=snapshotLogic()end
+    if config.CopyLogicBlocks then data.LogicBlocks=snapshotLogic(#data.Parts)end
     if not config.SaveWorldPosition then
         -- Normalize the complete map together while retaining compatible world CFs.
         local origin=data.Parts[1]and cf(data.Parts[1].CFrame)or(data.LogicBlocks and data.LogicBlocks.Blocks[1]and cf(data.LogicBlocks.Blocks[1].WorldCFrame))or CFrame.new()
@@ -505,7 +515,7 @@ local function run(label,fn,isBuild)
     state.busy,state.cancel,state.paused=true,false,false
     Journal.Deactivate();state.acquireMatches=nil;state.settingsOnly=false;state.reusedParts={}
     state.job={Format="ZeroJJSReportV1",Operation=label,PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,StartedAt=os.time(),PausedSeconds=0,Commands=0,Retries=0,AdaptiveDelay=config.Delay,Success=false,OwnedAtStart=#state.created}
-    state.job.AppVersion="0.1.6";Memory.Sample(true)
+    state.job.AppVersion="0.1.7";Memory.Sample(true)
     local started=os.clock()
     task.spawn(function()
         local ok,result=pcall(fn)
@@ -583,6 +593,8 @@ local optionHint=widget(options,"TextLabel","Normal: 1 / 1 · Rapid: 2 / 16 · B
 local memoryLabel=widget(options,"TextLabel","Пауза по памяти, MB (0 — выкл.)",0,378,246,36);memoryLabel.BackgroundTransparency=1
 local memoryBox=widget(options,"TextBox",tostring(config.MaxMemoryMB),256,378,238,36);memoryBox.ClearTextOnFocus=false
 local skipToggle=widget(options,"TextButton","[✓] Пропускать неподдерживаемые детали/настройки",0,430,494,40)
+local objectLabel=widget(options,"TextLabel","Лимит деталей + logic (0 — нет)",0,482,246,36);objectLabel.BackgroundTransparency=1
+local objectBox=widget(options,"TextBox",tostring(config.MaxObjects),256,482,238,36);objectBox.ClearTextOnFocus=false
 local compareBody=bodies.Compare
 local scanButton=widget(compareBody,"TextButton","Сравнить с сохранением",0,0,246,36)
 local repairButton=widget(compareBody,"TextButton","Восстановить выбранное",256,0,246,36)
@@ -695,6 +707,12 @@ connect(memoryBox.FocusLost,function()
     config.MaxMemoryMB=n
     if state.paused then log("Лимит изменён. Нажми Pause / Resume для продолжения.")end
 end)
+connect(objectBox.FocusLost,idle(function()
+    local n=tonumber(objectBox.Text)
+    if not(n and n>=0 and n<math.huge and n%1==0)then objectBox.Text=tostring(config.MaxObjects);log("Лимит объектов: целое число от 0. Значение 0 отключает ограничение количества.");return end
+    config.MaxObjects=n
+    log("Лимит объектов: "..(n==0 and"без ограничения количества"or tostring(n)))
+end))
 connect(rotationBox.FocusLost,idle(function()local n=tonumber(rotationBox.Text);assert(n and n==n and math.abs(n)<=36000,"Некорректный угол");config.Rotation=n;previewClear();state.auditScan=nil;state.auditSelected={};auditRender()end))
 connect(offsetBox.FocusLost,idle(function()
     local values={};for value in string.gmatch(offsetBox.Text,"[^,]+")do local n=tonumber(value);assert(n,"Offset: некорректное число");values[#values+1]=n end
@@ -724,9 +742,11 @@ end))
 connect(saveButton.MouseButton1Click,function()run("Сохранение",function()
     state.releaseCaches()
     local data=snapshot()
-    local restorable,restoreError=pcall(Transfer.Validate,data)
-    local partialOK,partialPlan=pcall(function()local _,plan=Transfer.Validate(data,{SkipUnsupportedParts=true});return plan end)
-    data.ExporterVersion="0.1.6"
+    local restorable,restoreError=pcall(Transfer.Validate,data,{MaxObjects=config.MaxObjects})
+    gate()
+    local partialOK,partialPlan=pcall(function()local _,plan=Transfer.Validate(data,{SkipUnsupportedParts=true,MaxObjects=config.MaxObjects});return plan end)
+    gate()
+    data.ExporterVersion="0.1.7"
     data.RestoreValidation={Pass=restorable,Error=not restorable and tostring(restoreError)or nil}
     data.PartialRestoreValidation={Pass=partialOK,Skipped=partialOK and partialPlan.Skipped or nil,Error=not partialOK and tostring(partialPlan)or nil}
     local name=saveName.Text:match("^%s*(.-)%s*$")
@@ -735,6 +755,7 @@ connect(saveButton.MouseButton1Click,function()run("Сохранение",functi
     if not name:match("%.autov2$")then name=name..".autov2"end
     if type(isfile)=="function"then assert(not isfile(name),"Файл уже существует; выбери другое имя")end
     local raw=Http:JSONEncode(data)
+    gate()
     writefile(name,raw)
     assert(readfile(name)==raw,"Содержимое сохранённого файла не прошло проверку чтением")
     filename.Text=name
@@ -755,7 +776,7 @@ connect(buildButton.MouseButton1Click,function()run("Постройка",functio
     planFor(state.data)
     local shift=state.previewShift or transform();previewClear()
     Journal.Begin(assert(state.sourceRaw,"Load File again"),state.sourceFile,shift,config.CopyLogicBlocks,config.SkipUnsupportedParts)
-    return Transfer.Build(state.data,shift,config.CopyLogicBlocks,{SkipUnsupportedParts=config.SkipUnsupportedParts})
+    return Transfer.Build(state.data,shift,config.CopyLogicBlocks,{SkipUnsupportedParts=config.SkipUnsupportedParts,MaxObjects=config.MaxObjects})
 end,true)end)
 connect(resumeButton.MouseButton1Click,function()run("Продолжение",function()
     assert(state.data and state.sourceRaw,"Сначала Load File")
@@ -771,7 +792,7 @@ connect(resumeButton.MouseButton1Click,function()run("Продолжение",fu
     end
     Journal.Activate(cp);state.acquireMatches=matched
     previewClear()
-    local result=Transfer.Build(state.data,shift,cp.CopyLogicBlocks,{Resume=true,SkipUnsupportedParts=cp.SkipUnsupportedParts==true})
+    local result=Transfer.Build(state.data,shift,cp.CopyLogicBlocks,{Resume=true,SkipUnsupportedParts=cp.SkipUnsupportedParts==true,MaxObjects=config.MaxObjects})
     result.Reused=state.job.Reused or 0;return result
 end,true)end)
 connect(settingsOnlyButton.MouseButton1Click,function()run("Только настройки",function()
@@ -784,7 +805,7 @@ connect(settingsOnlyButton.MouseButton1Click,function()run("Только нас�
     for _,r in ipairs(requests)do assert(matched[r.Key].Status=="Matched","Только настройки: блок "..r.Key.." не найден однозначно. Сначала Compare.")end
     state.acquireMatches,state.settingsOnly=matched,true;previewClear()
     local skip=options.SkipUnsupportedParts;if skip==nil then skip=config.SkipUnsupportedParts end
-    return Transfer.Build(state.data,shift,true,{SettingsOnly=true,SkipUnsupportedParts=skip})
+    return Transfer.Build(state.data,shift,true,{SettingsOnly=true,SkipUnsupportedParts=skip,MaxObjects=config.MaxObjects})
 end)end)
 connect(scanButton.MouseButton1Click,function()run("Сравнение",function()
     assert(state.data,"Сначала Load File")

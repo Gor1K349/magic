@@ -1,5 +1,5 @@
 {
-  "Version": "0.1.6",
+  "Version": "0.1.7",
   "Success": true,
   "Geometry": 528,
   "LogicBlocks": 1011,
@@ -24,7 +24,7 @@
   "Compilation": "Fengari 0.1.4 / Lua 5.3",
   "Environment": "Modeled server; not Roblox",
   "TargetExecutionVerified": false,
-  "ScriptSHA256": "89398e830d8d27523af1c224c7a3f5ae0d445d414103f800c9d2c82d1122760e",
+  "ScriptSHA256": "6ee4a30fad604c1a2a472367bed6f36a368dd2fb344afca5e6e01804b64cad5b",
   "CaptureUnusualDMGPreserved": true,
   "NonfiniteNumbersTaggedJSON": true,
   "UnsupportedRestoreRejectedBeforeCreate": true,
@@ -63,5 +63,19 @@
     "SkippedGeometry": 2,
     "SkippedStaticSettings": 2,
     "RemoteCalls": 0
-  }
+  },
+  "LargeMapSaveLoad": {
+    "Geometry": 20001,
+    "LogicBlocks": 10001,
+    "Total": 30002,
+    "FullTailPreserved": true,
+    "ExactReadback": true,
+    "NoRemoteCalls": true
+  },
+  "DefaultMaxObjects": 0,
+  "CombinedOptionalObjectLimit": true,
+  "NoPartialFileOnCountLimit": true,
+  "NoPartialFileOnCaptureCancel": true,
+  "CaptureSchedulerYields": true,
+  "TestDependency": "Fengari 0.1.4"
 }

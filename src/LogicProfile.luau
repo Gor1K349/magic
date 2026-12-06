@@ -102,7 +102,7 @@ return function(D)
         assert(type(bundle)=="table" and bundle.Format==PROFILE.Format,"No physical logic bundle")
         assert(bundle.Source and bundle.Source.PlaceId==PROFILE.PlaceId,"Wrong source place")
         assert(bundle.Source.PlaceVersion==PROFILE.PlaceVersion,"Source game build differs")
-        assert(type(bundle.Blocks)=="table" and #bundle.Blocks<=10000,"Invalid logic count")
+        assert(type(bundle.Blocks)=="table","Missing logic blocks array")
         local notes,skipped={},{ }
         local effective=partial and copy(bundle)or bundle
         if partial then effective.Blocks={}end
