@@ -210,7 +210,7 @@ def animation_rows(take, native, emotes):
     return rows, decisions
 
 
-def build(session, snapshot, take_index=0):
+def build(session, snapshot, take_index=0, activation_time=None):
     native, emotes = catalogs(snapshot, session)
     if len(session.get("Takes", [])) != 1 or take_index != 0:
         raise ValueError("The animation trial requires exactly one labelled take")
@@ -225,10 +225,21 @@ def build(session, snapshot, take_index=0):
     rows = sorted(copy.deepcopy(take["Rows"]) + extra, key=lambda r: (r["Time"], r["Order"]))
     line, previous, bounded = [], 0, 0
     origin = take.get("Origin", rows[0]["Time"])
+    frame_shift, removed = 0, []
+    if activation_time is not None:
+        if not finite(activation_time) or not origin <= activation_time < take["Duration"]:
+            raise ValueError("Activation time must be inside the observed recording timeline")
+        if activation_time > min(r["Time"] for r in extra):
+            raise ValueError("Activation time would remove an observed animation range")
+        # Quantize against the original origin, then subtract ONE shared frame
+        # offset. Re-quantizing each row at a new origin would alter intervals.
+        frame_shift = math.floor((activation_time - origin) * 60 + 0.5)
+        removed = [r for r in rows if r["Time"] < activation_time]
+        rows = [r for r in rows if r["Time"] >= activation_time]
     for row in rows:
         if not finite(row["Time"]):
             raise ValueError("Invalid row time")
-        frame = max(previous, math.floor((row["Time"] - origin) * 60 + 0.5))
+        frame = max(previous, math.floor((row["Time"] - origin) * 60 + 0.5) - frame_shift)
         if frame > previous:
             line.append({"K_NAME": "WAIT", "TIME": (frame - previous) / 60})
         previous = frame
@@ -247,24 +258,29 @@ def build(session, snapshot, take_index=0):
         raise ValueError("This experimental exporter currently accepts only a labelled SKILL take")
     prop = {"AWK": True} if meta["Phase"] == "BASE" else {"AWK2": True} if meta["Phase"] == "AWAKE" else {}
     definition = {"Line": line, "Req": [], "Prop": prop}
-    record = {"ADD": False, "NAME": str(meta["Name"]) + " | ANIM test", "K_NAME": "SKILL", "KEY": meta["Key"],
+    suffix = " | ANIM immediate" if activation_time is not None else " | ANIM test"
+    record = {"ADD": False, "NAME": str(meta["Name"]) + suffix, "K_NAME": "SKILL", "KEY": meta["Key"],
               "COOLDOWN": meta["Cooldown"], "TOOL TIP": "", "DATA": json.dumps(definition, ensure_ascii=False, separators=(",", ":"), allow_nan=False)}
     report = {"Format": "ZeroJJSObservedAnimationExportV1", "Experimental": True,
               "OriginalMovesetRecovered": False, "GameplayRecovered": False, "ServerAnimationProgramRecovered": False,
               "PlaceId": session["PlaceId"], "PlaceVersion": session["PlaceVersion"], "SourceTake": take.get("Id"),
-              "SourceCommandsPreserved": len(take["Rows"]), "AddedANIM": len(extra), "AudioEndsBounded": bounded,
+              "SourceCommandsTotal": len(take["Rows"]), "SourceCommandsPreserved": len(take["Rows"]) - len(removed),
+              "TrimmedPrefixCommands": len(removed), "ActivationTime": activation_time, "FrameShift": frame_shift,
+              "TrimmedPrefixKinds": dict(collections.Counter(r["Node"]["K_NAME"] for r in removed)),
+              "AddedANIM": len(extra), "AudioEndsBounded": bounded,
               "Kinds": dict(collections.Counter(n["K_NAME"] for n in line)), "Decisions": decisions,
               "Limitations": ["No damage, branches, teleport or projectile reconstruction",
                               "Sampled positive constant-speed ranges only; native execution needs a live check",
                               "Unobserved/unsupported plays are listed, never replaced by guessed asset IDs",
-                              "Original aura and pre-activation delay remain in the observed effect timeline"]}
+                              "Remaining in-action aura is not separated or reconstructed as an original loop",
+                              "Activation origin is explicit; no universal automatic activation detection is claimed"]}
     return [record], report
 
 
-def export(session_path, snapshot_path, output_path):
+def export(session_path, snapshot_path, output_path, activation_time=None):
     session = json.loads(Path(session_path).read_text(encoding="utf-8"))
     snapshot = json.loads(Path(snapshot_path).read_text(encoding="utf-8"))
-    output, report = build(session, snapshot)
+    output, report = build(session, snapshot, activation_time=activation_time)
     raw = json.dumps(output, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
     zstd = Zstd()
     code = base64.b64encode(zstd.compress(raw)).decode("ascii")
@@ -281,6 +297,7 @@ if __name__ == "__main__":
     parser.add_argument("session")
     parser.add_argument("snapshot")
     parser.add_argument("output")
+    parser.add_argument("--activation-time", type=float, help="Explicit source-clock start; preserve all remaining relative frame times")
     args = parser.parse_args()
-    result = export(args.session, args.snapshot, args.output)
+    result = export(args.session, args.snapshot, args.output, args.activation_time)
     print(json.dumps({"AddedANIM": result["AddedANIM"], "Kinds": result["Kinds"]}, ensure_ascii=False))

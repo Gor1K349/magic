@@ -95,6 +95,31 @@ class ExportTests(unittest.TestCase):
         node = next(n for n in json.loads(out[0]["DATA"])["Line"] if n["K_NAME"] == "ANIM")
         self.assertEqual(node["PREVIEW"][1], 3.55)
 
+    def test_explicit_activation_preserves_relative_frames(self):
+        session, snapshot = fixtures()
+        take = session["Takes"][0]
+        take["Rows"].extend([dict(Time=1, Order=2, Node=dict(K_NAME="VISUAL", EFFECT="Light", TIME=0.1)),
+                             dict(Time=1.05, Order=3, Node=dict(K_NAME="PARTICLE", TEXTURE=123))])
+        original, _ = build(session, snapshot)
+        changed, report = build(session, snapshot, activation_time=1)
+        def events(record):
+            frame, rows = 0, []
+            for node in json.loads(record[0]["DATA"])["Line"]:
+                if node["K_NAME"] == "WAIT": frame += round(node["TIME"] * 60)
+                else: rows.append((frame, node))
+            return rows
+        self.assertEqual(events(changed), [(f - 30, n) for f, n in events(original) if f >= 30])
+        self.assertEqual(report["TrimmedPrefixCommands"], 1)
+        self.assertEqual(report["SourceCommandsPreserved"], 2)
+        self.assertEqual(report["FrameShift"], 30)
+        self.assertEqual(events(changed)[0][0], 0)
+
+    def test_activation_cannot_cut_into_an_animation(self):
+        session, snapshot = fixtures()
+        for invalid in (-1, float("inf"), 1.1, True):
+            with self.assertRaises(ValueError):
+                build(session, snapshot, activation_time=invalid)
+
 
 if __name__ == "__main__":
     unittest.main()
