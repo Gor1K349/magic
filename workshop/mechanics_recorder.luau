@@ -17,7 +17,7 @@ local function widget(class,text,y,h)
  o.BackgroundColor3=Color3.fromRGB(43,68,59);o.TextColor3=Color3.new(1,1,1);o.Font=Enum.Font.Gotham
  o.TextSize=14;o.TextWrapped=true;o.Text=text;o.Parent=panel;return o
 end
-widget("TextLabel","zero | Движение, снаряды и здоровье 0.2",8,32)
+widget("TextLabel","zero | Движение, снаряды и здоровье 0.2.1",8,32)
 local hint=widget("TextLabel","Экипируй ОРИГИНАЛ из Workshop. Для проверки попадания поставь обычный манекен перед собой. После ГОТОВО используй только один навык.",46,100)
 local count=widget("TextLabel","Запись выключена",152,26)
 local startButton=widget("TextButton","1. Начать запись механики",186,32)
@@ -157,6 +157,7 @@ local function watchHumanoid(humanoid)
  local row={ObjectId=objectId(humanoid),Path=humanoid:GetFullName(),Model=snapshot(model),InitialHealth=snapshot(humanoid.Health),
   MaxHealth=snapshot(humanoid.MaxHealth),IsCaster=model==player.Character,ObservedAt=now(),Frames={}}
  state.report.Targets[#state.report.Targets+1]=row;state.humanoids[humanoid]=row
+ state.targetModels[model]=row
  local last=humanoid.Health
  listen(humanoid.HealthChanged,function(health)
   if not state.active then return end
@@ -211,16 +212,22 @@ local function installChannels()
       state.report.MechanicEvents[#state.report.MechanicEvents+1]=event
      else
       local actor,data=args[1],args[2]
-      local own=actor==player.Character
+      local own=player.Character~=nil and actor==player.Character
       local candidate=typeof(actor)=="Instance"and state.bullets and actor:IsDescendantOf(state.bullets)
-      if not own and not candidate then return end
+      local target=state.targetModels[actor]
+      if not own and not candidate and not target then return end
       if candidate and actor:IsA("BasePart")then watchPart(actor,false)end
       local info=state.parts[actor];local projectile=info and info.Current
       local evidence=type(data)=="table"and type(data.DONE_FOR)=="table"and data.DONE_FOR[player.Character]==true
       if projectile then projectile.Associations[#projectile.Associations+1]={Time=received,Channel=remote.Name,OwnCharacterInDoneFor=evidence==true}end
       local extra={n=math.max(0,args.n-2)};for i=3,args.n do extra[i-2]=args[i]end
-      state.report.Packets[#state.report.Packets+1]={Time=received,Channel=path,Actor=snapshot(actor),
-       Association=own and"caster"or"projectile-candidate",OwnCharacterInDoneFor=evidence==true,Arguments=snapshot({actor,data,Extra=extra})}
+      local packet={Time=received,Channel=path,Actor=snapshot(actor),
+       Association=own and"caster"or candidate and"projectile-candidate"or"observed-target-candidate",
+       OwnCharacterInDoneFor=evidence==true,Arguments=snapshot({actor,data,Extra=extra})}
+      if not own and not candidate and target then
+       packet.TargetHealthObjectId=target.ObjectId;packet.Attribution="not inferred"
+       state.report.TargetPackets[#state.report.TargetPackets+1]=packet
+      else state.report.Packets[#state.report.Packets+1]=packet end
      end
      row.Recorded=row.Recorded+1
     end)
@@ -256,10 +263,11 @@ end
 function state.start()
  assert(not state.active and(not state.report or state.saved),"Сначала закончи и сохрани предыдущую запись")
  assert(not(env.ZeroJJSSessionRecorder and env.ZeroJJSSessionRecorder.active),"Сначала останови обычный рекордер")
- state.ids={};state.serial=0;state.parts={};state.humanoids={};state.clock=os.clock();state.path=nil;state.saved=false;state.ready=false;state.counterAt=nil
- state.report={Format="ZeroJJSMechanicsRecordingV1",Version="0.2.0",PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,
+ state.ids={};state.serial=0;state.parts={};state.humanoids={};state.targetModels={};state.clock=os.clock();state.path=nil;state.saved=false;state.ready=false;state.counterAt=nil
+ state.report={Format="ZeroJJSMechanicsRecordingV1",Version="0.2.1",PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,
   GameEdits=0,OutgoingRequests=0,Hooks=false,OriginalMovesetRecovered=false,GameplayRecovered=false,
-  Projectiles={},Targets={},CasterFrames={},HealthChanges={},Packets={},MechanicEvents={},ChannelCoverage={},Inputs={},Errors={},Subscriptions={},
+  Projectiles={},Targets={},CasterFrames={},HealthChanges={},Packets={},TargetPackets={},MechanicEvents={},ChannelCoverage={},Inputs={},Errors={},Subscriptions={},
+  TargetPacketScope="Observed Humanoid models; candidate effects preserve actor/health links, source ability not inferred",
   CombatScope="HitboxService.Hitbox and HandicapService.Effects, all incoming actors; no source attribution or native node inference",
   TargetDiscovery="Workspace Humanoids; observed deltas are not attributed to this skill",
   ProjectileScope="Workspace.Bullets BaseParts and their observed lifetimes; ownership only recorded as evidence"}
@@ -304,7 +312,7 @@ function state.start()
     row.Frames[#row.Frames+1]={Time=now(),Health=snapshot(humanoid.Health),MaxHealth=snapshot(humanoid.MaxHealth),State=snapshot(modelPose(humanoid.Parent))}
    end)end end
    local time=now();if time-(state.counterAt or-1)>0.25 then
-    count.Text="Снарядов: "..#state.report.Projectiles.." · HP: "..#state.report.HealthChanges.." · FX: "..#state.report.Packets.." · механика: "..#state.report.MechanicEvents;state.counterAt=time
+    count.Text="Снарядов: "..#state.report.Projectiles.." · HP: "..#state.report.HealthChanges.." · FX: "..#state.report.Packets.." · цели: "..#state.report.TargetPackets.." · механика: "..#state.report.MechanicEvents;state.counterAt=time
    end
   end)
  end)
@@ -319,6 +327,6 @@ saveButton.MouseButton1Click:Connect(function()call(state.save)end)
 closeButton.MouseButton1Click:Connect(function()call(function()
  assert(not state.active,"Сначала закончи запись");assert(state.saved or not state.report,"Сначала сохрани отчёт")
  disconnect();state.closed=true;gui:Destroy()
- state.ids={};state.parts={};state.humanoids={}
+ state.ids={};state.parts={};state.humanoids={};state.targetModels={}
 end)end)
 return state
