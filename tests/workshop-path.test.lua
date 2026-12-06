@@ -115,6 +115,16 @@ debug.getupvalues=function(fn)
     return out
 end
 local path=arg[1] or "workshop/path_probe.luau"
+local detached=object("Model","Character")
+detached.Attributes.Dict='[{"K_NAME":"SKILL","NAME":"baseline","DATA":"{}"}]'
+local hiddenValue=object("StringValue","Data",detached);hiddenValue.Value="KLUv/BASELINE"
+local hiddenRegistry={Baseline={Line={},Req={}},Cycle={}}
+hiddenRegistry.Cycle.Self=hiddenRegistry.Cycle
+hiddenRegistry.Foreign=secretFn
+hiddenRegistry.Environment=environment
+local nilFailure,registryFailure=false,false
+function getnilinstances()if nilFailure then error("nil reader denied")end;return {detached,hiddenValue}end
+function getreg()if registryFailure then error("registry reader denied")end;return hiddenRegistry end
 local f=assert(io.open(path));local text=f:read("*a");f:close()
 assert(not text:find(":FireServer",1,true) and not text:find(":InvokeServer",1,true) and not text:find("hookfunction(",1,true))
 assert(loadfile(path))();assert(#buttons==4)
@@ -125,6 +135,10 @@ local before=state.report.Stages[1]
 assert(before.Name=="BEFORE_LOAD" and before.Memory.Available and before.Memory.MatchedFunctions==1)
 assert(before.Memory.FrameworkTablesSkipped==1 and before.Memory.ForeignFunctionsSkipped==1)
 assert(#before.Memory.Candidates==1 and before.Memory.Candidates[1].Schema=="SkillDefinition")
+assert(before.Hidden.NilInstances.Available and before.Hidden.NilInstances.ObjectsVisited==2)
+assert(before.Hidden.Registry.Available and before.Hidden.Registry.DepthLimit==2)
+assert(#before.Hidden.Candidates==3,"baseline Dict, StringValue and registry definition must be retained")
+assert(before.Hidden.Registry.TablesVisited==5,"only root, definition/Line/Req and one cycle table should be traversed")
 assert(#state.report.Sources[1].Source>2097152,"source must not be truncated")
 assert(#state.report.Subscriptions==3 and #state.report.SkippedCallbacks==1)
 assert(not pcall(state.close),"unsaved active run must not close")
@@ -137,10 +151,17 @@ incoming.OnClientEvent.Fire(player.Character,{TIME=math.huge,Code=big,Binary=bin
 otherRemote.OnClientEvent.Fire("not selected")
 buy.OnClientEvent.Fire({Name="Loaded"},"payload")
 player.Attributes.Moveset="After";move.Name="Blue";move.Value="After"
+hiddenValue.Value=big
+hiddenRegistry.Loaded={K_NAME="SKILL",NAME="Loaded",DATA="complete"}
+hiddenRegistry.Deep={TooDeep={Ignored={Line={},Req={}}}}
 buttons[2].MouseButton1Click:Fire()
 assert(state.loaded and #state.report.Stages==2)
 local after=state.report.Stages[2]
 assert(after.Name=="AFTER_LOAD" and after.Memory.Available and #after.Memory.Candidates>=4)
+assert(#after.Hidden.Candidates==4)
+local fullHidden=false
+for _,candidate in ipairs(after.Hidden.Candidates)do if candidate.Origin=="NilStringValue"then assert(candidate.Value==big);fullHidden=true end end
+assert(fullHidden,"hidden candidate strings must not be truncated")
 cache.AfterSkill={Line={{K_NAME="PROJECTILE",["PROJECTILE TAG"]="Blue"}},Req={}}
 object("ModuleScript","CustomSkillController",controllers)
 local late=remote("UnreliableRemoteEvent","FX2",customService)
@@ -156,6 +177,7 @@ assert(state.saved and #state.report.Stages==3,"retry must not rerun source/memo
 local report=Http:JSONDecode(files[state.saved])
 assert(report.Format=="ZeroJJSDataPathProbeV1" and not report.Hooks and report.OutgoingRequests==0)
 assert(report.LoadMarkerRecorded and not report.FullMovesetRecovered and report.RequiresControllers==false)
+assert(report.Version=="0.2.0" and report.Stages[3].Name=="FINAL")
 assert(#report.Discoveries==2 and #sourceCalls==9,"new matching module should be read once")
 assert(rf.OnClientInvoke==nativeCallback and #report.Packets==4 and #report.Subscriptions==4)
 assert(report.Packets[1].Stage=="LOAD_WINDOW" and report.Packets[3].Stage=="AFTER_LOAD")
@@ -175,11 +197,19 @@ assert(field(field(after.Character,"PlayerAttributes"),"Moveset")=="After")
 buttons[4].MouseButton1Click:Fire();assert(state.closed and not environment.ZeroJJSPathProbe)
 -- Graceful source-only operation when runtime introspection/decompile are absent.
 getgc=nil;getfenv=nil;decompile=nil
+nilFailure=true;registryFailure=true
 assert(loadfile(path))();buttons[5].MouseButton1Click:Fire()
 state=environment.ZeroJJSPathProbe
 assert(state.active and not state.report.Stages[1].Memory.Available)
 assert(state.report.Sources[1].Status=="decompile-unavailable")
+assert(not state.report.Stages[1].Hidden.NilInstances.Available and state.report.Stages[1].Hidden.NilInstances.Error:find("denied"))
+assert(not state.report.Stages[1].Hidden.Registry.Available and state.report.Stages[1].Hidden.Registry.Error:find("denied"))
 buttons[7].MouseButton1Click:Fire()
 assert(state.saved and not state.report.LoadMarkerRecorded and state.report.Stages[2].Name=="STOPPED_WITHOUT_LOAD_MARKER")
 buttons[8].MouseButton1Click:Fire()
-print("PASS path probe: addressed sources, no controller execution, scoped upvalues, framework/foreign exclusion, 3 stages, complete multi-MiB payloads, passive dynamic signals, binary/inf, partial-write retry, cleanup and missing APIs")
+getnilinstances=nil;getreg=nil;debug.getregistry=nil
+assert(loadfile(path))();buttons[9].MouseButton1Click:Fire()
+state=environment.ZeroJJSPathProbe
+assert(not state.report.Stages[1].Hidden.NilInstances.Available and not state.report.Stages[1].Hidden.Registry.Available)
+buttons[11].MouseButton1Click:Fire();buttons[12].MouseButton1Click:Fire()
+print("PASS path probe: nil-instance Dict/StringValue and shallow registry candidates, cycles/self exclusion, no foreign function execution, exact large payloads, reader failures/missing APIs; existing source/upvalue/remote capture, cleanup and disk retry")
