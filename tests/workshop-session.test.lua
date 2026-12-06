@@ -1,0 +1,180 @@
+-- Lua 5.4 model of Roblox, native codec and executor hooks. Not a live Potassium test.
+local buttons,encoded,files={},{},{}
+local function signal()
+    local rows={}
+    return {Connect=function(_,fn)
+        local c={Connected=true};function c:Disconnect() self.Connected=false end
+        rows[#rows+1]={Fn=fn,C=c};return c
+    end,Fire=function(...)
+        for _,row in ipairs(rows) do if row.C.Connected then row.Fn(...) end end
+    end}
+end
+local methods={}
+function methods:IsA(class) return self.ClassName==class end
+function methods:GetChildren() return self.Children end
+function methods:FindFirstChild(name) for _,child in ipairs(self.Children) do if child.Name==name then return child end end end
+function methods:GetFullName()
+    local names={};local current=self
+    while current and current~=game do table.insert(names,1,current.Name);current=current.Parent end
+    return table.concat(names,".")
+end
+function methods:IsDescendantOf(ancestor)
+    local p=self.Parent;while p do if p==ancestor then return true end;p=p.Parent end;return false
+end
+function methods:Destroy() self.Destroyed=true end
+local function object(class,name,parent)
+    local value=setmetatable({ClassName=class,Name=name,Parent=parent,Children={},DescendantAdded=signal(),MouseButton1Click=signal()},{__index=methods})
+    if parent then parent.Children[#parent.Children+1]=value end;return value
+end
+game=object("DataModel","game");game.PlaceId=9391468976;game.PlaceVersion=3695
+workspace=object("Workspace","Workspace",game)
+local rs=object("ReplicatedStorage","ReplicatedStorage",game)
+local players=object("Players","Players",game)
+local player=object("Player","TestPlayer",players);players.LocalPlayer=player
+object("PlayerGui","PlayerGui",player)
+player.Character=object("Model","TestPlayer",workspace);player.CharacterAdded=signal()
+local humanoid=object("Humanoid","Humanoid",player.Character)
+local animator=object("Animator","Animator",humanoid);animator.AnimationPlayed=signal()
+local modules=object("Folder","Modules",rs)
+local baseModule=object("ModuleScript","Base64",modules)
+local fxModule=object("ModuleScript","BuilderFX",modules)
+local listModule=object("ModuleScript","ListData",modules)
+local knit=object("Folder","Knit",rs);local inner=object("Folder","Knit",knit)
+local services=object("Folder","Services",inner);local custom=object("Folder","CustomService",services)
+local re=object("Folder","RE",custom)
+local function remote(name)
+    local value=object("RemoteEvent",name,re);value.OnClientEvent=signal();return value
+end
+local fx,particle,sfx=remote("FX"),remote("PARTICLE"),remote("SFX")
+local Http={}
+function Http:JSONEncode(value) encoded[#encoded+1]=value;return "json:"..#encoded end
+function Http:JSONDecode(value) return encoded[tonumber(value:sub(6))] end
+function Http:GenerateGUID() return "abcdef" end
+function game:GetService(name) return ({HttpService=Http,ReplicatedStorage=rs,Players=players})[name] end
+local function source(path) local f=assert(io.open(path));local text=f:read("*a");f:close();return text end
+function game:HttpGet(url)
+    assert(url=="https://raw.githubusercontent.com/Gor1K349/magic/main/workshop/recording_core.luau")
+    return source("workshop/recording_core.luau")
+end
+local brokenCodec=false
+local codec={to_base64=function(raw) return string.rep("A",220000)..raw end,
+    from_base64=function(code) return brokenCodec and "corrupt" or code:sub(220001) end}
+local calls=0;local marker={};local nativeError={}
+local function route(fn)
+    local implementation=fn
+    return function(...) return implementation(...) end
+end
+local mesh=route(function(actor,data)
+    calls=calls+1
+    if data.Throw then error(nativeError,0) end
+    return marker,nil,false
+end)
+local nativeFX={Mesh=mesh,Cancel=route(function() return "cancel" end)}
+local originalRequire=require
+function require(module)
+    if module==baseModule then return codec end
+    if module==fxModule then return nativeFX end
+    if module==listModule then return {AnimList={{{AnimationId="rbxassetid://55"}}}} end
+    return originalRequire(module)
+end
+local function implementationIndex(fn)
+    for i=1,50 do local name,value=debug.getupvalue(fn,i);if not name then break end
+        if name=="implementation" then return i,value end
+    end
+    error("test target must have an implementation upvalue")
+end
+local failRestore=false
+local installed={}
+function clonefunction(fn) local _,previous=implementationIndex(fn);return previous end
+function hookfunction(fn,replacement)
+    if failRestore and installed[fn] and replacement==installed[fn] then error("restore denied") end
+    local i,previous=implementationIndex(fn);installed[fn]=installed[fn] or previous
+    debug.setupvalue(fn,i,replacement);return previous
+end
+function newcclosure(fn) return fn end
+local clock=0;os.clock=function() return clock end
+local environment={};function getgenv() return environment end
+function typeof(value) if type(value)=="table" and value.ClassName then return "Instance" end;return type(value) end
+local diskFailure=false
+function writefile(path,data) if diskFailure then error("disk full") end;files[path]=data end
+function readfile(path) return files[path] end
+local copied;function setclipboard(text) copied=text end
+UDim2={fromOffset=function() return {} end};Color3={fromRGB=function() return {} end,new=function() return {} end}
+Enum={Font={Gotham="Gotham"}};loadstring=load
+Instance={new=function(class)
+    local value=object(class,class);if class=="TextButton" then buttons[#buttons+1]=value end;return value
+end}
+local path=arg[1] or "workshop/session_recorder.luau"
+local text=source(path)
+assert(not text:find(":FireServer",1,true) and not text:find(":InvokeServer",1,true))
+assert(loadfile(path))()
+local state=environment.ZeroJJSSessionRecorder
+local meta={Kind="SKILL",Phase="BASE",Key=1,Name="Blue",Cooldown=15,Duration=60}
+local function click(label)
+    for _,button in ipairs(buttons) do if button.Text==label then button.MouseButton1Click:Fire();return end end
+    error("button not found: "..label)
+end
+state.start(meta)
+assert(state.active and state.current.HookSelfTest.Passed and state.current.RemoteSubscriptions==3)
+clock=1
+local props={TEXTURE=999,TIME=0.5,SIZE=3,["BODY PART"]="Head"}
+fx.OnClientEvent.Fire(player.Character,{"Mesh","✿",3})
+local returned=table.pack(mesh(player.Character,props));assert(returned.n==3 and returned[1]==marker and returned[3]==false)
+props.TEXTURE=0
+local other=object("Model","Other",workspace)
+mesh(other,{TIME=1,SIZE=2});particle.OnClientEvent.Fire(other,{TEXTURE=123})
+local track={Animation={AnimationId="rbxassetid://55"},Speed=1,Length=3,Looped=false,Stopped=signal(),TimePosition=1}
+animator.AnimationPlayed.Fire(track)
+clock=1.25;particle.OnClientEvent.Fire(player.Character,{K_NAME="PARTICLE",TEXTURE=123,UID="runtime"})
+clock=1.5;sfx.OnClientEvent.Fire(player.Character,{K_NAME="SFX",ID=456,END=500,SPEED=1})
+local ok,err=pcall(mesh,player.Character,{Throw=true,TIME=1,SIZE=2})
+assert(not ok and err==nativeError,"hook must preserve error identity")
+track.Stopped.Fire()
+clock=2;state.stop()
+assert(not state.active and #state.takes==1 and #state.takes[1].Rows==4)
+assert(state.takes[1].Rows[1].Node.TEXTURE==999,"properties must be copied before native/user mutation")
+assert(#state.takes[1].Animations==1 and state.takes[1].Animations[1].Stopped==1.5)
+assert(state.takes[1].Animations[1].CatalogMatches[1][1]==1 and state.takes[1].AnimationCatalog.Entries==1)
+local before=#state.takes[1].Raw
+mesh(player.Character,{TIME=1,SIZE=2})
+particle.OnClientEvent.Fire(player.Character,{TEXTURE=999})
+assert(#state.takes[1].Raw==before,"stop must restore hooks and disconnect listeners")
+local code=state.export();assert(#code>199999)
+local output=state.output
+local definition=Http:JSONDecode(output[1].DATA)
+assert(output[1].KEY==1 and definition.Prop.AWK and not definition.Prop.AWK2)
+assert(definition.Line[1].K_NAME=="VISUAL" and definition.Line[1].EFFECT=="Mesh")
+assert(definition.Line[3].K_NAME=="PARTICLE" and not definition.Line[3].UID)
+click("Копировать часть кода");local part1=copied
+click("Следующая часть");click("Копировать часть кода");assert(part1..copied==code)
+diskFailure=true;assert(not pcall(state.save));assert(not state.saved)
+diskFailure=false;local base=state.save();assert(state.saved and files[base.."_code.txt"]==code)
+local saved=Http:JSONDecode(files[base..".json"])
+assert(saved.Format=="ZeroJJSSegmentedRecordingV1" and saved.OutgoingRequests==0)
+assert(saved.Takes[1].Counts.FX==1 and saved.Takes[1].Counts.DecodedFX==2)
+assert(saved.Takes[1].Hooks[1].Cleanup=="restore-call-succeeded")
+clock=3;meta.Phase="AWAKE";meta.Name="Awake Blue";state.start(meta)
+particle.OnClientEvent.Fire(player.Character,{TEXTURE=888})
+clock=4;state.stop();state.export()
+assert(#state.output==2 and Http:JSONDecode(state.output[2].DATA).Prop.AWK2)
+click("Отложить последний дубль");assert(#state.takes==1 and #state.discarded==1 and not state.code)
+click("Вернуть отложенный дубль");assert(#state.takes==2 and #state.discarded==0)
+brokenCodec=true;assert(not pcall(state.export));assert(not state.code)
+brokenCodec=false;state.export();state.save();state.close();assert(state.closed)
+-- A failed restore self-test prevents installing game hooks and remains reviewable.
+assert(loadfile(path))();state=environment.ZeroJJSSessionRecorder
+failRestore=true
+local started=pcall(state.start,meta)
+assert(not started and state.needsReconnect and not state.active and #state.takes==1)
+state.save();state.close();assert(state.needsReconnect)
+failRestore=false
+-- This warning deliberately blocks re-execution until a real reconnect; model a fresh environment.
+environment={}
+-- Missing hook APIs must leave ordinary event capture functional, without claiming FX recovery.
+hookfunction=nil;clonefunction=nil
+assert(loadfile(path))();state=environment.ZeroJJSSessionRecorder
+clock=5;state.start(meta);assert(not state.current.HookSelfTest.Passed)
+fx.OnClientEvent.Fire(player.Character,{"Mesh",1,2})
+clock=6;state.stop();assert(#state.takes[1].Rows==0 and not pcall(state.export))
+state.save();state.close()
+print("PASS session model: labelled clips, decoded Mesh hooks, native errors/nil/false, foreign actor filtering, animation metadata, restore/cleanup, long-code parts, codec failure, save retry, undo, unavailable hooks")

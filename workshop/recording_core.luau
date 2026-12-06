@@ -1,0 +1,127 @@
+-- Pure conversion of explicitly labelled takes. No inference of server gameplay.
+local Core={}
+local function finite(n) return type(n)=="number" and n==n and math.abs(n)<math.huge end
+local function set(s)
+    local out={};for key in string.gmatch(s,"[^|]+") do out[key]=true end;return out
+end
+local fields={
+    SFX=set("K_NAME|CANCEL|CLIENT SIDED|END|FADE IN|FADE OUT|GLOBAL|ID|LAST HIT|PROJECTILE TAG|SPEED|START|VOLUME"),
+    PARTICLE=set("K_NAME|ACCELERATION|BODY PART|BRIGHTNESS|CANCEL|CANCEL ON INTERRUPT|CANCEL TAG|CLIENT SIDED|COLOR|DRAG|DURATION|EMISSION DIRECTION|EMIT COUNT|FLIPBOOK FRAMERATE|FLIPBOOK MODE|FLIPBOOK SIZE|LAST HIT|LIFETIME|LIGHT EMISSION|LIGHT INFLUENCE|LOCK TO PART|ORIENTATION TYPE|PART SIZE|POSITION|PROJECTILE TAG|RATE|ROT SPEED|ROTATION|RUN IN SERVER|RUN ON SERVER|SHAPE|SHAPE INOUT|SHAPE PARTIAL|SIZE|SPEED|SPREAD ANGLE|SQUASH|TEXTURE|TRANSPARENCY|ZOFFSET"),
+    VISUAL=set("K_NAME|ALT COLOR|ALT OPACITY|ALT POSITION|ALT ROTATION|ALT SIZE|ALT SIZE 2|AMOUNT|BODY PART|CAN COLLIDE|CANCEL ON INTERRUPT|CLIENT SIDED|COLOR|EASING DIRECTION|EASING STYLE|EFFECT|LAST HIT|OPACITY|POSITION|PROJECTILE TAG|RELATIVE FROM BRANCH|ROTATION|RUN ON SERVER|SIZE|SIZE 2|TEXTURE|TIME|VISUAL TAG"),
+}
+function Core.slot(meta)
+    local kind,phase=meta.Kind,meta.Phase
+    assert(kind=="SKILL" or kind=="SPECIAL" or kind=="AWAKENING" or kind=="MELEE" or kind=="CHASE" or kind=="SPAWN","Неизвестный тип слота")
+    assert(phase=="BASE" or phase=="AWAKE" or phase=="BOTH","Выбери фазу")
+    local function numeric(value,default)
+        if value==nil or value=="" then return default end
+        return tonumber(value)
+    end
+    local key=numeric(meta.Key,1)
+    if kind=="SKILL" or kind=="MELEE" then assert(finite(key) and key>=1 and key%1==0,"Номер слота — целое число от 1") end
+    if kind~="SKILL" and kind~="MELEE" then key=1 end
+    local cooldown=numeric(meta.Cooldown,0)
+    assert(finite(cooldown) and cooldown>=0,"Некорректный кулдаун")
+    local duration=numeric(meta.Duration,60)
+    assert(finite(duration) and duration>0,"Длительность авейка должна быть больше 0")
+    local name=meta.Name
+    if type(name)~="string" or not string.find(name,"%S") then name=kind.." "..key end
+    return {Kind=kind,Phase=kind=="AWAKENING" and "BOTH" or phase,Key=key,Name=name,Cooldown=cooldown,Duration=duration}
+end
+function Core.slotId(meta)
+    return meta.Kind..":"..meta.Phase..":"..((meta.Kind=="SKILL" or meta.Kind=="MELEE") and tostring(meta.Key) or "-")
+end
+function Core.node(kind,data,effect)
+    if type(data)~="table" or not fields[kind] then return nil,"Нет таблицы параметров" end
+    if data.K_NAME and data.K_NAME~=kind then return nil,"Тип параметров не совпал с каналом" end
+    if data["PROJECTILE TAG"] and data["PROJECTILE TAG"]~="" then return nil,"Ссылка на незаписанный снаряд" end
+    local out={K_NAME=kind};local count=0
+    for key in pairs(fields[kind]) do
+        local value=data[key]
+        if value~=nil and key~="K_NAME" then
+            if type(value)~="string" and type(value)~="boolean" and not finite(value) then return nil,"Нескалярное поле: "..key end
+            out[key]=value;count=count+1
+        end
+    end
+    if kind=="SFX" and type(out.ID)~="string" and not finite(out.ID) then return nil,"Нет ID звука" end
+    if kind=="PARTICLE" and not out.CANCEL and out.TEXTURE==nil then return nil,"Нет текстуры частиц" end
+    if kind=="VISUAL" then
+        if type(effect)~="string" or count<2 then return nil,"Распакованная схема FX не подтверждена" end
+        if out.EFFECT and out.EFFECT~=effect then return nil,"Имя функции и EFFECT не совпали" end
+        out.EFFECT=effect
+    end
+    -- Runtime hit references cannot be reused as SkillBuilder branch targets.
+    local rewrite=out["LAST HIT"]~=nil and out["LAST HIT"]~=-1
+    out["LAST HIT"]=-1
+    return out,nil,rewrite and "LAST HIT заменён на -1; ветка попадания отсутствует" or nil
+end
+function Core.build(takes,encode)
+    local latest,order={},{}
+    for _,take in ipairs(takes) do
+        local id=Core.slotId(take.Meta)
+        if not latest[id] then order[#order+1]=id end
+        latest[id]=take
+    end
+    assert(#order>0,"Нет записанных дублей")
+    local occupied={}
+    for _,id in ipairs(order) do
+        local meta=latest[id].Meta
+        if meta.Kind~="AWAKENING" then
+            local kind=meta.Kind=="SPAWN" and "SKILL" or meta.Kind
+            local key=meta.Kind=="SPAWN" and 100 or ((kind=="SKILL" or kind=="MELEE") and meta.Key or "-")
+            for _,phase in ipairs({"BASE","AWAKE"}) do
+                if meta.Phase==phase or meta.Phase=="BOTH" then
+                    local address=kind..":"..phase..":"..key
+                    assert(not occupied[address],"Два определения одного слота: "..address.."; отложи лишний дубль")
+                    occupied[address]=true
+                end
+            end
+        end
+    end
+    local output,report={},{OriginalMovesetRecovered=false,GameplayRecovered=false,AnimationNodesRecovered=false,
+        PhaseFlagsSource="AWK/AWK2 from supplied native exports; live switching still requires verification",
+        TimingSource="First observed actor effect/animation; client receive clock, nearest 1/60 second",Slots={}}
+    for _,id in ipairs(order) do
+        local take=latest[id];local meta=take.Meta
+        assert(#take.Rows>0,"В слоте "..meta.Name.." нет преобразуемых команд; сохрани отчёт или перезапиши слот")
+        local rows={};for i,row in ipairs(take.Rows) do rows[i]=row end
+        table.sort(rows,function(a,b) return a.Time==b.Time and a.Order<b.Order or a.Time<b.Time end)
+        local origin=take.Origin or rows[1].Time
+        local line,previous,trimmed={},0,0
+        for _,row in ipairs(rows) do
+            local frame=math.max(previous,math.floor((row.Time-origin)*60+0.5))
+            if frame>previous then line[#line+1]={K_NAME="WAIT",TIME=(frame-previous)/60} end
+            previous=frame
+            local node={};for k,v in pairs(row.Node) do node[k]=v end
+            if node.K_NAME=="SFX" then
+                local speed=tonumber(node.SPEED) or 1;local start=tonumber(node.START) or 0
+                if speed>0 then
+                    local limit=start+math.max(0.25,take.Duration-row.Time+3)*speed
+                    if (tonumber(node.END) or 500)>limit then node.END=limit;trimmed=trimmed+1 end
+                end
+            end
+            line[#line+1]=node
+        end
+        local prop={}
+        if meta.Phase=="BASE" or meta.Phase=="BOTH" then prop.AWK=true end
+        if meta.Phase=="AWAKE" or meta.Phase=="BOTH" then prop.AWK2=true end
+        if meta.Kind=="SPAWN" then prop.USE=true end
+        local record={NAME=meta.Name,K_NAME=meta.Kind=="SPAWN" and "SKILL" or meta.Kind,
+            DATA=encode({Req={},Line=line,Prop=prop})}
+        if record.K_NAME=="SKILL" then
+            record.KEY=meta.Kind=="SPAWN" and 100 or meta.Key;record.ADD=false;record["TOOL TIP"]="Recorded reconstruction; gameplay not recovered"
+            record.COOLDOWN=meta.Cooldown
+        elseif record.K_NAME=="SPECIAL" or record.K_NAME=="CHASE" then record.COOLDOWN=meta.Cooldown
+        elseif record.K_NAME=="AWAKENING" then
+            record.DURATION=meta.Duration;record.DELAY=0
+            -- AWK/AWK2 gate ordinary entries; activation itself is not gated.
+            record.DATA=encode({Req={},Line=line,Prop={}})
+        end
+        output[#output+1]=record
+        report.Slots[#report.Slots+1]={Id=id,Name=meta.Name,Nodes=#line,Commands=#rows,Take=take.Id,
+            PackedFX=take.Counts.FX or 0,DecodedFX=take.Counts.DecodedFX or 0,
+            ObservedAnimations=#(take.Animations or {}),AudioEndsBounded=trimmed,Issues=take.Issues}
+    end
+    return output,report
+end
+return Core
