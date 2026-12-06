@@ -85,7 +85,7 @@ local file=assert(io.open(script));local source=file:read("*a");file:close()
 assert(not source:find(":FireServer",1,true) and not source:find(":InvokeServer",1,true))
 assert(not source:find("hookmetamethod",1,true) and not source:find("hookfunction",1,true))
 assert(loadfile(script))()
-assert(#buttons==5)
+assert(#buttons==8)
 local exporter=environment.ZeroJJSWorkshopExporter
 remotes.DataLoad.OnClientEvent.Fire(true)
 assert(not exporter.last and next(files)==nil,"ordinary status must never become a fabricated code")
@@ -119,6 +119,44 @@ assert(#exporter.exports==2 and exporter.exports[2].Char=="Gojo")
 local huge=string.rep("A",4*1024*1024+4)
 remotes.DataLoad.OnClientEvent.Fire(Http:JSONEncode({Char="Choso",Data=huge}))
 assert(readfile(exporter.last.Manifest.CodeFile)==huge and #exporter.last.Manifest.Chunks>2)
+-- Native Character block export reads source Dict, never invents a runtime moveset.
+function methods:GetAttribute(key) return self.Attributes[key] end
+function methods:GetFullName()
+    local names={};local current=self
+    while current and current~=game do table.insert(names,1,current.Name);current=current.Parent end
+    return table.concat(names,".")
+end
+local modules=object("Folder","Modules",rs)
+local codecModule=object("ModuleScript","Base64",modules)
+local sourceJSON=Http:JSONEncode({{K_NAME="SKILL",NAME="NativeName",DATA=Http:JSONEncode({Line={}})}})
+local charBlock=object("Part","Character",logic)
+charBlock.Attributes={Dict=sourceJSON,MoveName="Choso",MoveNameFt="Native test"}
+local incomplete=object("Part","Character",logic);incomplete.Attributes={MoveName="Choso"}
+local malformed=object("Part","Character",logic)
+malformed.Attributes={MoveName="Choso",Dict=Http:JSONEncode({{K_NAME="SKILL",DATA="not JSON"}})}
+local runtimeSet=object("Folder","Moveset",character)
+local runtimeSkill=object("NumberValue","Custom",runtimeSet);runtimeSkill.Attributes={Tag="NativeName"}
+local exactRaw,brokenRoundtrip
+function require(module)
+    assert(module==codecModule,"only native codec may be required")
+    return {to_base64=function(raw) exactRaw=raw;return "AAAA" end,
+            from_base64=function() return brokenRoundtrip and "wrong" or exactRaw end}
+end
+local beforeNative=#exporter.exports
+buttons[6].MouseButton1Click:Fire()
+assert(#exporter.candidates==1 and exporter.scan.CharacterParts==3 and #exporter.scan.Rejected==2)
+assert(exporter.candidates[1].Score==1 and #exporter.exports==beforeNative,"scan must not export unrelated blocks")
+charBlock.Attributes.Dict="changed"
+buttons[8].MouseButton1Click:Fire()
+assert(#exporter.exports==beforeNative,"stale source must not export")
+charBlock.Attributes.Dict=sourceJSON
+brokenRoundtrip=true;buttons[8].MouseButton1Click:Fire()
+assert(#exporter.exports==beforeNative,"failed native codec roundtrip must not export")
+brokenRoundtrip=false;buttons[8].MouseButton1Click:Fire()
+assert(#exporter.exports==beforeNative+1 and exactRaw==sourceJSON)
+assert(exporter.last.Manifest.Event=="CharacterDict" and exporter.last.Manifest.ExactSourceJSON)
+assert(exporter.last.Manifest.NativeCodecRoundtripVerified and not exporter.last.Manifest.ExactSourceCode)
+assert(exporter.last.Manifest.RuntimeNameMatches==1 and readfile(exporter.last.Manifest.CodeFile)=="AAAA")
 buttons[4].MouseButton1Click:Fire()
 local report
 for name,raw in pairs(files) do if name:find("export_report",1,true) then report=Http:JSONDecode(raw) end end
@@ -127,4 +165,4 @@ buttons[5].MouseButton1Click:Fire();assert(exporter.closed and environment.ZeroJ
 local nativeBefore=nativeCalls
 remotes.Buy.OnClientEvent.Fire({},payload)
 assert(nativeCalls==nativeBefore+1,"cleanup must not disconnect game listeners")
-print("PASS Workshop exporter model: native listener, exact full code/chunks, clipboard, retries, reload guard, semantic filters, multi-MiB code, cleanup")
+print("PASS Workshop exporter model: native listener, exact full code/chunks, clipboard, retries, reload guard, semantic filters, multi-MiB code, native Character scan/roundtrip/stale guards, cleanup")
