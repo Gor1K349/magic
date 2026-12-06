@@ -9,7 +9,7 @@ local function at(root,...)
     for _,name in ipairs({...}) do root=root and root:FindFirstChild(name) end
     return root
 end
-local report={Format="ZeroJJSWorkshopRuntimeProbeV1",Version="0.1.0",Time=os.time(),PlaceId=game.PlaceId,
+local report={Format="ZeroJJSWorkshopRuntimeProbeV1",Version="0.1.1",Time=os.time(),PlaceId=game.PlaceId,
     PlaceVersion=game.PlaceVersion,Passive=true,OutgoingRequests=0,LimitsDisabled=true,Roots={},Scripts={},Sources={},Errors={}}
 local function packText(value)
     local ok,n=pcall(utf8.len,value)
@@ -20,6 +20,9 @@ end
 local visited={}
 local function interesting(object,path)
     local name=string.lower(object.Name)
+    local parent=object.Parent
+    if (name=="character" or name=="properties") and parent and parent.Name=="Main"
+        and parent.Parent and parent.Parent.Name=="BuildTools" then return true end
     for _,token in ipairs({"custom","skill","build","logic"}) do
         if name:find(token,1,true) then return true end
     end
@@ -61,6 +64,11 @@ local function walk(label,root)
             if count%150==0 then task.wait() end
         end
     end
+end
+local playerGui=player:FindFirstChild("PlayerGui")
+report.BuildToolsFound=at(playerGui,"BuildTools","Main")~=nil
+if not report.BuildToolsFound then
+    print("[zero runtime] BuildTools сейчас отсутствует. Открой штатный редактор строительства/SkillBuilder и запусти проверку снова.")
 end
 walk("Controllers",at(player,"PlayerScripts","Controllers"))
 walk("PlayerGui",player:FindFirstChild("PlayerGui"))

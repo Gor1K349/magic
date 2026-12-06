@@ -10,7 +10,12 @@ CharacterController, а также Main/Handle внутри Build/Skill GUI и �
 Список остальных ModuleScript/LocalScript сохраняется по именам и путям.
 Само наличие исходника клиента не означает наличие полного кода мувсета.
 
-Оставь мувсет применённым, выполни в Potassium:
+В 0.1.1 исправлен выбор соседних модулей BuildTools.Main.Character и Properties:
+Builder обращается к Character для хранения данных навыков, но прежний фильтр
+пропускал это имя. Поле BuildToolsFound явно показывает доступность редактора.
+
+Оставь мувсет применённым, открой штатный редактор строительства/SkillBuilder,
+чтобы появился PlayerGui.BuildTools, и выполни в Potassium:
 
 ```lua
 loadstring(game:HttpGet("https://raw.githubusercontent.com/Gor1K349/magic/main/workshop/runtime_probe.luau"))()

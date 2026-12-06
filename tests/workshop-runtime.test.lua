@@ -76,9 +76,13 @@ local custom=object("ModuleScript","CustomController",controllers)
 local ordinary=object("ModuleScript","OrdinaryController",controllers)
 local nativeBuild=object("Folder","Build",pg)
 local main=object("LocalScript","Main",nativeBuild)
+local buildTools=object("ScreenGui","BuildTools",pg)
+local buildMain=object("LocalScript","Main",buildTools)
+local characterEditor=object("ModuleScript","Character",buildMain)
+local properties=object("ModuleScript","Properties",buildMain)
 local calls={}
 function decompile(target)
-    assert(target==custom or target==main,"must not decompile unrelated controller")
+    assert(target==custom or target==main or target==buildMain or target==characterEditor or target==properties,"must not decompile unrelated controller")
     calls[#calls+1]=target
     return "-- client source\n"..string.rep("x",2097153)
 end
@@ -86,7 +90,11 @@ assert(loadfile(arg[1] or "workshop/runtime_probe.luau"))()
 local report
 for _,raw in pairs(files) do report=Http:JSONDecode(raw) end
 assert(report and report.OutgoingRequests==0 and report.LimitsDisabled)
-assert(#report.Sources==2 and #calls==2 and #report.Scripts==3)
+assert(#report.Sources==5 and #calls==5 and #report.Scripts==6)
+assert(report.BuildToolsFound)
+local selected={}
+for _,entry in ipairs(report.Sources) do selected[entry.Name]=true end
+assert(selected.Character and selected.Properties,"native sibling editor modules must be captured")
 assert(report.Sources[1].Bytes>2097152 and #report.Sources[1].Source==report.Sources[1].Bytes)
 assert(report.Scripts[2].Selected==false)
 print("PASS runtime probe model: targeted selection, inventory, complete multi-MiB source, exact write")
