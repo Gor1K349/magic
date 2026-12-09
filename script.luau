@@ -1,4 +1,4 @@
--- zero JJS Builder 0.1.11 | generated from src/ | JJS place 9391468976/3695
+-- zero JJS Builder 0.1.12 | generated from src/ | JJS place 9391468976/3695
 local makeLogicProfile=(function()
 -- zero physical-logic engine 0.1.0; contracts from JJS place 9391468976/3695.
 -- Dependency injection keeps the importer testable without executing the game.
@@ -330,10 +330,12 @@ return function(D)
         assert(#candidates>0,"Контрольной точки нет. Для старой постройки используй Compare или Only settings.")
         local cp=candidates[1]
         assert(cp.PlaceId==D.placeId and cp.PlaceVersion==D.placeVersion,"Другая версия игры в контрольной точке")
-        if recovery then
+        if recovery==true then
             assert(type(cp.JobId)=="string"and cp.JobId~=D.jobId,"Сервер не изменился: используй обычный Resume")
-        else
+        elseif recovery~="either"then
             assert(cp.JobId==D.jobId,"Контрольная точка другого сервера. Используй «После краша: анализ» для сопоставления уже построенного.")
+        else
+            assert(type(cp.JobId)=="string","Invalid checkpoint server")
         end
         assert(type(cp.SourceShadow)=="string"and cp.SourceShadow:match("^zero_jjs_resume_source_%w+%.autov2$"),"Invalid source snapshot path")
         assert(D.read(cp.SourceShadow)==raw,"Загружен другой файл: исходные байты не совпадают с контрольной точкой")
@@ -344,7 +346,7 @@ return function(D)
             for key,r in pairs(outstanding)do if not cp.Records[key]then r.Pending=true;cp.Records[key]=r end end
         else cp.IncompleteMetadata=true end
         if damaged then cp.IncompleteMetadata=true end
-        if recovery then
+        if recovery==true or(recovery=="either"and cp.JobId~=D.jobId)then
             -- Requests sent to an old JobId cannot be in flight in this server.
             -- Keep only observed confirmed poses as hints; never activate old cp.
             local confirmed,oldPending={},{ };local ignored=0
@@ -355,6 +357,7 @@ return function(D)
     end
     function C.Read(raw)return read(raw,false)end
     function C.ReadForRecovery(raw)return read(raw,true)end
+    function C.ReadRecoveryContext(raw)return read(raw,"either")end
     function C.Activate(cp)
         assert(not cp.RecoveryOnly and cp.JobId==D.jobId,"Old-server checkpoint cannot be activated")
         current=cp;refs={};pending={}
@@ -440,14 +443,25 @@ local makeReconcile=(function()
 -- Read-only matching and difference planning. No Create/Delete command lives here.
 return function(D,Logic)
     local R={}
+    local lastYield=0
+    local function step(phase,i,n)
+        if i%128~=0 and i~=n then return end
+        D.gate()
+        if D.progress then D.progress(phase,i,n)end
+        if D.yield then
+            if D.clock then
+                if D.clock()-lastYield>=0.004 then D.yield();lastYield=D.clock()end
+            elseif i%128==0 then D.yield()end
+        end
+    end
     function R.Requests(data,shift,copyLogic,onlyLogic,geometry,logicBundle)
         local requests={}
         if not onlyLogic then
-            for i,p in ipairs(data.Parts)do if not geometry or geometry[i]then requests[#requests+1]={Key="g:"..i,Kind="geometry",Index=i,Name=assert(Logic.GeometrySpec(p)).Name,ClassName=p.ClassName,CFrame=shift*D.cf(p.CFrame),Size=p.Size,Record=p}end end
+            for i,p in ipairs(data.Parts)do if not geometry or geometry[i]then requests[#requests+1]={Key="g:"..i,Kind="geometry",Index=i,Name=assert(Logic.GeometrySpec(p)).Name,ClassName=p.ClassName,CFrame=shift*D.cf(p.CFrame),Size=p.Size,Record=p}end;step("Подготовка геометрии",i,#data.Parts)end
         end
         local bundle=logicBundle or data.LogicBlocks
         if copyLogic and bundle then
-            for i,p in ipairs(bundle.Blocks)do requests[#requests+1]={Key="l:"..i,Kind="logic",Index=i,Name=p.Name,ClassName=p.ClassName,CFrame=shift*D.cf(p.WorldCFrame),Size=p.Size,Record=p}end
+            for i,p in ipairs(bundle.Blocks)do requests[#requests+1]={Key="l:"..i,Kind="logic",Index=i,Name=p.Name,ClassName=p.ClassName,CFrame=shift*D.cf(p.WorldCFrame),Size=p.Size,Record=p};step("Подготовка logic",i,#bundle.Blocks)end
         end
         return requests
     end
@@ -461,7 +475,7 @@ return function(D,Logic)
         local function prefix(kind,class,name)return kind..":"..class..":"..(kind=="logic"and name or"")..":"end
         local function cell(v)return math.floor(v/0.1)end
         if D.position then
-            for _,c in ipairs(candidates)do
+            for i,c in ipairs(candidates)do
                 local v=D.position(c.Part)
                 local key=prefix(c.Kind,c.ClassName,c.Name)..cell(v[1])..":"..cell(v[2])..":"..cell(v[3])
                 grid[key]=grid[key]or{};grid[key][#grid[key]+1]=c
@@ -470,10 +484,14 @@ return function(D,Logic)
                     spatial[skey]=spatial[skey]or{};spatial[skey][#spatial[skey]+1]=c
                 end
                 if c.Tag then tags[c.Tag]=tags[c.Tag]or{};tags[c.Tag][#tags[c.Tag]+1]=c end
+                step("Индексирование карты",i,#candidates)
             end
         end
         local function nearby(r,hint)
             if not D.position then return candidates end
+            local own={}
+            for _,c in ipairs(options.Token and tags[options.Token.."|"..r.Key]or{})do if compatible(c,r)then own[#own+1]=c end end
+            if #own>0 then return own end
             local result,seen={},{}
             local function add(c)if not seen[c.Part]then result[#result+1]=c;seen[c.Part]=true end end
             local function around(pose)
@@ -493,6 +511,7 @@ return function(D,Logic)
             D.gate()
             local exact,tagged,occupied,occupiedParts={},{},false,{}
             local hint=options.Records and options.Records[r.Key]
+            local hintPose=hint and D.cf(hint.CFrame)
             local pendingHint=options.SpawnHints and options.SpawnHints[r.Key]
             local initialPose,initialSize
             if pendingHint and pendingHint.Kind==r.Kind and pendingHint.ClassName==r.ClassName and D.initialGeometry then initialPose,initialSize=D.initialGeometry(r)end
@@ -504,7 +523,6 @@ return function(D,Logic)
                     if mine then tagged[#tagged+1]=c end
                     local foreign=options.Token and c.Tag and not mine
                     if(options.StrictPosition and D.exactNear(c.Part,r.CFrame)or not options.StrictPosition and D.near(c.Part,r.CFrame))then occupied=true end
-                    local hintPose=hint and D.cf(hint.CFrame)
                     if not foreign and((positionFits(c.Part,r.CFrame)and D.poseMatches(c.Part,r.CFrame,r.Size))or(hint and positionFits(c.Part,hintPose)and D.poseMatches(c.Part,hintPose,hint.Size))or(initialPose and positionFits(c.Part,initialPose)and D.poseMatches(c.Part,initialPose,initialSize)))then exact[#exact+1]=c end
                 end
             end
@@ -516,7 +534,7 @@ return function(D,Logic)
             local entry={Key=r.Key,Request=r,Status=status,Candidates=found,Part=#found==1 and found[1].Part or nil,OccupiedParts=options.CheckAllOccupancy and occupiedParts or nil}
             matches[r.Key]=entry
             for _,c in ipairs(found)do uses[c.Part]=(uses[c.Part]or 0)+1 end
-            if D.yield and i%25==0 then D.yield()end
+            step("Сопоставление построенного",i,#requests)
         end
         -- Reject many-to-one assignment, even when each individual search had one hit.
         for _,m in pairs(matches)do
@@ -524,10 +542,9 @@ return function(D,Logic)
         end
         return matches
     end
-    function R.RecoverMatch(requests,candidates,checkpoint)
-        assert(checkpoint.RecoveryOnly and checkpoint.JobId~=checkpoint.RecoveryJobId,"Cross-server recovery requires a checked old checkpoint")
+    local function recoveryMatch(requests,candidates,checkpoint,crossServer)
         assert(D.exactNear,"Recovery position validator missing")
-        local matches=R.Match(requests,candidates,{Token=checkpoint.Token,Records=checkpoint.Records,SpawnHints=checkpoint.RecoveryPending,CheckAllOccupancy=true,AllowMissingRecorded=true,StrictPosition=true})
+        local matches=R.Match(requests,candidates,{Token=checkpoint.Token,Records=checkpoint.Records,SpawnHints=crossServer and checkpoint.RecoveryPending or nil,CheckAllOccupancy=true,AllowMissingRecorded=crossServer,StrictPosition=true})
         for _,r in ipairs(requests)do
             local m=matches[r.Key]
             if m.Status=="Matched"and r.Kind=="geometry"and D.geometryMatches and not D.geometryMatches(m.Part,r.Record)then
@@ -539,15 +556,16 @@ return function(D,Logic)
         -- Surplus duplicates and non-equivalent objects stay ambiguous.
         if D.recoveryEquivalent and D.geometryMatches then
             local byPart,eligible={},{}
-            for _,r in ipairs(requests)do
+            for i,r in ipairs(requests)do
                 local m=matches[r.Key]
                 if r.Kind=="geometry"and(m.Status=="Matched"or m.Status=="Ambiguous")and #m.Candidates>0 then
                     eligible[r.Key]=true
                     for _,c in ipairs(m.Candidates)do byPart[c.Part]=byPart[c.Part]or{};byPart[c.Part][#byPart[c.Part]+1]=r.Key end
                 end
+                step("Проверка совпадений",i,#requests)
             end
             local visited={}
-            for _,r in ipairs(requests)do if eligible[r.Key]and not visited[r.Key]then
+            for i,r in ipairs(requests)do if eligible[r.Key]and not visited[r.Key]then
                 local keys,parts,partSet={r.Key},{},{}
                 visited[r.Key]=true;local cursor=1
                 while cursor<=#keys do
@@ -556,12 +574,13 @@ return function(D,Logic)
                         partSet[c.Part]=true;parts[#parts+1]=c.Part
                         for _,other in ipairs(byPart[c.Part]or{})do if not visited[other]then visited[other]=true;keys[#keys+1]=other end end
                     end end
-                    if D.yield and cursor%100==0 then D.yield()end
+                    step("Проверка группы",cursor,#keys)
                 end
-                local interchangeable=#keys>1 and #keys<=128 and #parts<=#keys
+                local interchangeable=#keys>1 and #keys<=128 and #parts<=#keys and(crossServer or #parts==#keys)
                 if interchangeable then
                     for _,key in ipairs(keys)do
                         local m=matches[key]
+                        if not crossServer and checkpoint.Records[key]and checkpoint.Records[key].Pending then interchangeable=false;break end
                         if #m.Candidates~=#parts then interchangeable=false;break end
                         for _,c in ipairs(m.Candidates)do if not D.geometryMatches(c.Part,m.Request.Record)or not D.recoveryEquivalent(parts[1],c.Part)then interchangeable=false;break end end
                         if not interchangeable then break end
@@ -573,22 +592,35 @@ return function(D,Logic)
                         local m=matches[key];m.Part=parts[i];m.Status=m.Part and"Matched"or"Missing";m.EquivalentGeometryGroup=true
                     end
                 end
-            end end
+            end;step("Сопоставление групп",i,#requests)end
         end
         local claimed={}
         for key,m in pairs(matches)do if m.Status=="Matched"then claimed[m.Part]=key end end
-        for _,r in ipairs(requests)do
+        for i,r in ipairs(requests)do
             local m=matches[r.Key]
             if m.Status=="Unresolved"and not m.Reason and #m.Candidates==0 then
                 local occupied=m.OccupiedParts or{}
                 local consumed=#occupied>0
                 for _,p in ipairs(occupied)do if not claimed[p]then consumed=false;break end end
-                if consumed then
+                if consumed and(crossServer or not(checkpoint.Records and checkpoint.Records[r.Key]))then
                     m.Status="Missing";m.Part=nil;m.ConsumedOccupancy=true
                 end
             end
+            if not crossServer and checkpoint.IncompleteMetadata and m.Status=="Missing"then m.Status="Unresolved";m.Reason="Checkpoint metadata incomplete"end
+            if not crossServer and m.Status=="Unresolved"and not m.Reason and #m.Candidates==0 and checkpoint.Records[r.Key]then
+                m.Reason=checkpoint.Records[r.Key].Pending and"Current-server Create unconfirmed"or"Recorded block not found in loaded map"
+            end
+            step("Проверка отсутствующих",i,#requests)
         end
         return matches
+    end
+    function R.RecoverMatch(requests,candidates,checkpoint)
+        assert(checkpoint.RecoveryOnly and checkpoint.JobId~=checkpoint.RecoveryJobId,"Cross-server recovery requires a checked old checkpoint")
+        return recoveryMatch(requests,candidates,checkpoint,true)
+    end
+    function R.ResumeMatch(requests,candidates,checkpoint)
+        assert(not checkpoint.RecoveryOnly,"Old-server checkpoint cannot resume directly")
+        return recoveryMatch(requests,candidates,checkpoint,false)
     end
     local function brief(value)
         if type(value)=="string"and #value>160 then return {Type="string",Bytes=#value,Prefix=string.sub(value,1,80)}end
@@ -608,8 +640,8 @@ return function(D,Logic)
             elseif m.Status=="Unresolved"and r.Kind=="geometry"and hint and hint.Pending and not checkpoint.IncompleteMetadata then
                 if accepted and accepted[r.Key]then deferred[r.Index]=r.Key
                 else offered[#offered+1]={Key=r.Key,Status=m.Status,Index=r.Index,Name=r.Name,Reason="Create sent, acknowledgment missing"}end
-            else blocked[#blocked+1]={Key=r.Key,Status=m.Status,Name=r.Name}end
-            if D.yield and i%100==0 then D.yield()end
+            else blocked[#blocked+1]={Key=r.Key,Status=m.Status,Name=r.Name,Reason=m.Reason}end
+            step("Проверка продолжения",i,#requests)
         end
         return{DeferredGeometry=deferred,Offered=offered,Blocked=blocked,CanContinue=#offered==0 and #blocked==0}
     end
@@ -622,7 +654,7 @@ return function(D,Logic)
             scan.Rows[#scan.Rows+1]={Id=m.Key.."/"..op,Key=m.Key,Kind=m.Request.Kind,Index=m.Request.Index,Name=m.Request.Name,Property=op,Status=m.Status,Expected=brief(expected),Actual=brief(actual),Part=m.Part,Request=m.Request,Args=args,Check=check,Prepare=prepare}
             if args then scan.Counts.Differences=scan.Counts.Differences+1 end
         end
-        for _,r in ipairs(requests)do
+        for i,r in ipairs(requests)do
             D.gate()
             local m=matches[r.Key]
             scan.Counts[m.Status]=scan.Counts[m.Status]+1
@@ -675,6 +707,7 @@ return function(D,Logic)
                     row(m,"Inputs",{input,output},actual,{n=4,"Inputs",{p},input,output},function()return(p:GetAttribute("I")or"")==input and(p:GetAttribute("O")or"")==output end)
                 end
             end
+            step("Сравнение настроек",i,#requests)
         end
         return scan
     end
@@ -1422,17 +1455,24 @@ return function(D,R)
         if D.validateWorld then D.validateWorld()end
         local raw,data,file=D.source();assert(raw and data,"Сначала Load File исходной полной постройки")
         local cp=D.readCheckpoint(raw)
-        assert(cp.RecoveryOnly and cp.RecoveryJobId==D.jobId(),"Recovery server changed")
+        assert((cp.RecoveryOnly and cp.RecoveryJobId==D.jobId())or(not cp.RecoveryOnly and cp.JobId==D.jobId()),"Recovery server changed")
+        if D.progress then D.progress("Подготовка восстановления",0,1)end
         local requests=D.requests(data,cp)
-        local matched=R.RecoverMatch(requests,D.candidates(),cp)
-        local summary={Matched=0,Missing=0,Ambiguous=0,Unresolved=0,IgnoredOldPending=cp.IgnoredOldPending or 0,EquivalentGeometry=0,Blocked={}}
+        local matched
+        if cp.RecoveryOnly then matched=R.RecoverMatch(requests,D.candidates(),cp)
+        else matched=R.ResumeMatch(requests,D.candidates(),cp)end
+        local summary={Matched=0,Missing=0,Ambiguous=0,Unresolved=0,KnownAbsent=0,IgnoredOldPending=cp.IgnoredOldPending or 0,EquivalentGeometry=0,Blocked={}}
         local snapshots={}
         for i,r in ipairs(requests)do
             D.gate();local m=matched[r.Key];summary[m.Status]=summary[m.Status]+1
             if m.EquivalentGeometryGroup then summary.EquivalentGeometry=summary.EquivalentGeometry+1 end
+            if m.Reason=="Recorded block not found in loaded map"then summary.KnownAbsent=summary.KnownAbsent+1 end
             if m.Status=="Matched"then snapshots[r.Key]=D.snapshot(m.Part)
             elseif m.Status~="Missing"then summary.Blocked[#summary.Blocked+1]={Key=r.Key,Name=r.Name,Status=m.Status,Reason=m.Reason}end
-            if i%100==0 and D.yield then D.yield()end
+            if i%256==0 then
+                if D.progress then D.progress("Подготовка результата анализа",i,#requests)end
+                if D.cooperate then D.cooperate()elseif D.yield and not D.clock then D.yield()end
+            end
         end
         summary.CanRecover=#summary.Blocked==0
         return{Raw=raw,Data=data,File=file,Checkpoint=cp,JobId=D.jobId(),Requests=requests,Matches=matched,Snapshots=snapshots,Summary=summary}
@@ -1441,7 +1481,7 @@ return function(D,R)
         -- Do not retain two full 50k-slot request/candidate graphs while the
         -- user reviews counts; only existing identities and poses are needed.
         local matched={};for key,m in pairs(plan.Matches)do if m.Part then matched[key]=m.Part end end
-        return{Raw=plan.Raw,JobId=plan.JobId,Checkpoint={Token=plan.Checkpoint.Token,Sequence=plan.Checkpoint.Sequence},Matched=matched,Snapshots=plan.Snapshots,Summary=plan.Summary}
+        return{Raw=plan.Raw,JobId=plan.JobId,Checkpoint={Token=plan.Checkpoint.Token,Sequence=plan.Checkpoint.Sequence,JobId=plan.Checkpoint.JobId},Matched=matched,Snapshots=plan.Snapshots,Summary=plan.Summary}
     end
     function C.Clear()offer=nil end
     function C.Analyze()
@@ -1452,7 +1492,7 @@ return function(D,R)
         local approved=assert(offer,"Сначала «После краша: анализ»")
         assert(approved.Summary.CanRecover,"Есть неоднозначные блоки: используй Compare")
         local fresh=inspect()
-        local changed=fresh.Raw~=approved.Raw or fresh.JobId~=approved.JobId or fresh.Checkpoint.Token~=approved.Checkpoint.Token or fresh.Checkpoint.Sequence~=approved.Checkpoint.Sequence
+        local changed=fresh.Raw~=approved.Raw or fresh.JobId~=approved.JobId or fresh.Checkpoint.Token~=approved.Checkpoint.Token or fresh.Checkpoint.Sequence~=approved.Checkpoint.Sequence or fresh.Checkpoint.JobId~=approved.Checkpoint.JobId
         if not changed then
             for _,r in ipairs(fresh.Requests)do
                 local oldPart,b=approved.Matched[r.Key],fresh.Matches[r.Key]
@@ -1485,7 +1525,7 @@ return function(D,R)
 end
 
 end)()
--- zero JJS Builder 0.1.11; standalone, no upstream AutoBuilder code or UI library.
+-- zero JJS Builder 0.1.12; standalone, no upstream AutoBuilder code or UI library.
 local PROFILE={PlaceId=9391468976,PlaceVersion=3695,Timeout=8,RetryCount=2,RecoveryPositionEpsilon=0.001}
 local MODES={Normal={Delay=0.08,Window=1,Batch=1},Rapid={Delay=0.04,Window=2,Batch=16},Batch={Delay=0.03,Window=4,Batch=48}}
 assert(game.PlaceId==PROFILE.PlaceId,"zero: открой Jujutsu Shenanigans")
@@ -1512,7 +1552,7 @@ local coreRoot=assert(map:FindFirstChild("Core"),"Map.Core missing"):FindFirstCh
 local destructRoot=assert(map:FindFirstChild("Destructible"),"Map.Destructible missing"):FindFirstChild("Buildable")
 local logicRoot=assert(workspace:FindFirstChild("Logic"),"Workspace.Logic missing")
 assert(coreRoot and destructRoot,"Buildable folders missing")
-local config={Mode="Batch",Delay=0.03,CopyLogicBlocks=true,SaveWorldPosition=true,OriginalPosition=true,PreviewEnabled=true,Offset={0,0,-25},Rotation=0,RollbackOnError=false,GroundSnap=false,RollbackPolicyVersion=2,MaxMemoryMB=4096,SkipUnsupportedParts=true,MaxObjects=0}
+local config={Mode="Batch",Delay=0.03,CopyLogicBlocks=true,SaveWorldPosition=true,OriginalPosition=true,PreviewEnabled=true,Offset={0,0,-25},Rotation=0,RollbackOnError=false,GroundSnap=false,RollbackPolicyVersion=2,MaxMemoryMB=8192,SkipUnsupportedParts=true,MaxObjects=0}
 local configPath="zero_jjs_builder_config.json"
 if type(isfile)=="function"and isfile(configPath)then
     local ok,saved=pcall(function()return Http:JSONDecode(readfile(configPath))end)
@@ -1548,7 +1588,7 @@ local function widget(parent,class,text,x,y,w,h)
     v.Text,v.TextWrapped,v.Parent=text,true,parent
     return v
 end
-local title=widget(panel,"TextButton","zero | JJS Builder 0.1.11",14,10,406,34)
+local title=widget(panel,"TextButton","zero | JJS Builder 0.1.12",14,10,406,34)
 title.BackgroundTransparency=1
 local minimizeButton=widget(panel,"TextButton","—",436,10,36,34)
 local closeButton=widget(panel,"TextButton","×",478,10,36,34)
@@ -1583,7 +1623,7 @@ local function checkpoint(force)
         if not saved then state.job.CheckpointError=tostring(why)end
     end
     state.job.Created=#state.created
-    state.job.Running=state.busy
+    state.job.Running=state.busy and not state.finishing
     local ok,err=pcall(function()writefile("zero_jjs_live_report.json",Http:JSONEncode(safeNumbers and safeNumbers(state.job)or state.job))end)
     if not ok then warn("zero: live report write failed: "..tostring(err))end
 end
@@ -1641,7 +1681,8 @@ local Memory=makeMemoryBudget({
         state.paused=true
         if state.releaseCaches then state.releaseCaches()end
         if state.job then state.job.MemoryPause={UsedMB=used,LimitMB=limit}end
-        log("Пауза по памяти: "..math.floor(used).." / "..limit.." MB. Созданные объекты сохранены.")
+        if state.onMemoryPause then state.onMemoryPause()end
+        log("Пауза по памяти: "..math.floor(used).." / "..limit.." MB. Options → лимит памяти, затем Pause / Resume. Объекты сохранены.")
         checkpoint(true)
     end,
 })
@@ -1808,7 +1849,7 @@ local Reconcile=makeReconcile({
     cf=cf,vec=vec,color=color,pack=pack,gate=gate,apply=apply,progress=progress,live=live,
     compress=function(s)return codec.to_zstd(s)end,
     position=function(v)local p=v.Position;return {p.X,p.Y,p.Z}end,
-    yield=function()task.wait()end,
+    yield=function()task.wait()end,clock=os.clock,
     near=function(p,pose)return(p.Position-pose.Position).Magnitude<0.025 end,
     exactNear=function(p,pose)return(p.Position-pose.Position).Magnitude<=PROFILE.RecoveryPositionEpsilon end,
     initialGeometry=function(r)
@@ -2050,22 +2091,27 @@ local function rollback(startIndex)
     return ok,err
 end
 local function run(label,fn,isBuild)
-    if state.busy then log("Дождись завершения текущей операции");return end
+    if state.busy then return false end
     state.busy,state.cancel,state.paused=true,false,false
+    state.finishing=false;state.activeLabel=label
+    if state.onBusyChanged then pcall(state.onBusyChanged,true)end
+    log(label..": подготовка…")
     state.pauseRequested=false
     Journal.Deactivate();state.acquireMatches=nil;state.settingsOnly=false;state.reusedParts={}
     state.recoverySnapshots=nil;state.recoverySame=nil
     state.job={Format="ZeroJJSReportV1",Operation=label,PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,StartedAt=os.time(),PausedSeconds=0,Commands=0,Retries=0,AdaptiveDelay=config.Delay,Success=false,OwnedAtStart=#state.created}
-    state.job.AppVersion="0.1.11";Memory.Sample(true)
+    state.job.AppVersion="0.1.12";Memory.Sample(true)
     local started=os.clock()
     task.spawn(function()
         local ok,result=pcall(fn)
+        state.finishing=true
+        local finished,finishError=pcall(function()
         if ok then
             state.job.Success=not(type(result)=="table"and result.Success==false);state.job.Result=result
             state.job.Incomplete=type(result)=="table"and(result.DeferredParts or 0)>0 or nil
             if type(result)=="table"and result.RecoveryReview then
                 local s=result.Summary
-                log((result.RecoveryChanged and"Карта изменилась; проверь новый результат. "or"").."После краша: найдено "..s.Matched..", отсутствует "..s.Missing..", спорных "..(s.Ambiguous+s.Unresolved)..". "..(s.CanRecover and"Нажми «Достроить отсутствующее» для восстановления."or"Ничего не изменено. Проверь спорные блоки в Compare."))
+                log((result.RecoveryChanged and"Карта изменилась; проверь новый результат. "or"").."После краша: найдено "..s.Matched..", отсутствует "..s.Missing..", спорных "..(s.Ambiguous+s.Unresolved)..". "..((s.KnownAbsent or 0)>0 and"Ранее записанные блоки не найдены: сначала загрузи сохранённую часть карты."or(s.CanRecover and"Нажми «Достроить отсутствующее» для восстановления."or"Ничего не изменено. Проверь спорные блоки в Compare.")))
             elseif type(result)=="table"and result.ContinuationOffered then
                 log("Продолжение остановлено: "..#result.Offered.." неподтверждённых Create. Нажми «Продолжить без "..#result.Offered.." спорных», чтобы отложить их и достроить остальное. Эти блоки не будут повторно созданы.")
             elseif type(result)=="table"and result.Saved then
@@ -2101,12 +2147,20 @@ local function run(label,fn,isBuild)
         local saved,err=pcall(function()writefile(file,Http:JSONEncode(safeNumbers(state.job)))end)
         if not saved then warn("zero: report write failed: "..tostring(err))end
         details.Text="Команд: "..state.job.Commands.." | повторов: "..state.job.Retries.." | "..string.format("%.1f",state.job.Duration).." с | "..file
-        state.busy,state.paused=false,false
-        state.recoverySnapshots=nil;state.recoverySame=nil
         state.pauseRequested=false
         if state.onPauseReset then state.onPauseReset()end
         checkpoint(true)
+        end)
+        state.recoverySnapshots=nil;state.recoverySame=nil
+        state.busy,state.paused,state.pauseRequested,state.finishing=false,false,false,false
+        if state.job then state.job.Running=false end
+        if state.onBusyChanged then pcall(state.onBusyChanged,false)end
+        if not finished then
+            if state.job then state.job.FinalizationError=tostring(finishError)end
+            log("Ошибка сохранения результата: "..tostring(finishError)..". Операция остановлена; интерфейс разблокирован.")
+        end
     end)
+    return true
 end
 local build=bodies.Build
 local filename=widget(build,"TextBox",old and type(old.sourceFile)=="string"and old.sourceFile or"zero_jjs_recovered.autov2",0,0,502,36);filename.ClearTextOnFocus=false
@@ -2119,6 +2173,7 @@ local buildButton=widget(build,"TextButton","BUILD",0,178,502,55);buildButton.Ba
 local pauseButton=widget(build,"TextButton","Pause / Resume",0,244,160,40)
 state.onPauseReady=function()pauseButton.Text="Продолжить (Build Mode вкл.)"end
 state.onPauseReset=function()pauseButton.Text="Pause / Resume"end
+state.onMemoryPause=function()pauseButton.Text="Пауза: память"end
 local stopButton=widget(build,"TextButton","Stop",171,244,160,40)
 local destroyButton=widget(build,"TextButton","Destroy created",342,244,160,40)
 local hideButton=widget(build,"TextButton","Скрыть предпросмотр",0,294,246,36)
@@ -2222,7 +2277,7 @@ end
 state.releaseCaches=function()
     previewClear();auditClear();state.auditScan=nil;state.auditSelected={}
 end
-local function idle(fn)return function(...)if state.busy then log("Настройки заблокированы до завершения операции");return end;local ok,err=pcall(fn,...);if not ok then log(tostring(err))end end end
+local function idle(fn)return function(...)if state.busy then return end;local ok,err=pcall(fn,...);if not ok then log(tostring(err))end end end
 local function flag(button,key,label)
     button.Text=(config[key]and"[✓] "or"[ ] ")..label
     connect(button.MouseButton1Click,idle(function()
@@ -2306,7 +2361,7 @@ local function saveCurrent(selected,requestedName)
     gate()
     local partialOK,partialPlan=pcall(function()local _,plan=Transfer.Validate(data,{SkipUnsupportedParts=true,MaxObjects=config.MaxObjects});return plan end)
     gate()
-    data.ExporterVersion="0.1.11"
+    data.ExporterVersion="0.1.12"
     data.RestoreValidation={Pass=restorable,Error=not restorable and tostring(restoreError)or nil}
     data.PartialRestoreValidation={Pass=partialOK,Skipped=partialOK and partialPlan.Skipped or nil,Error=not partialOK and tostring(partialPlan)or nil}
     local name=(requestedName or saveName.Text):match("^%s*(.-)%s*$")
@@ -2347,14 +2402,14 @@ connect(resumeButton.MouseButton1Click,function()run("Продолжение",fu
     local plan=planFor(state.data,cp.SkipUnsupportedParts==true)
     local requests=Reconcile.Requests(state.data,shift,cp.CopyLogicBlocks,false,plan.Geometry,plan.LogicBundle)
     progress("Поиск блоков контрольной точки",0,#requests)
-    local matched=Reconcile.Match(requests,candidates(),{Token=cp.Token,Records=cp.Records})
+    local matched=Reconcile.ResumeMatch(requests,candidates(),cp)
     local offer=state.resumeOffer
     local accepted=offer and offer.Raw==state.sourceRaw and offer.Token==cp.Token and offer.Keys or nil
     local recovery=Reconcile.ResumePlan(requests,matched,cp,accepted)
     if #recovery.Blocked>0 then
         state.resumeOffer=nil;resumeButton.Text="Resume / продолжить"
         local m=recovery.Blocked[1]
-        error("Продолжение остановлено: "..m.Key.." ("..m.Status.."). Используй Compare; неоднозначные объекты и logic не пропускаются автоматически.")
+        error("Продолжение остановлено: "..m.Key.." ("..m.Status.."). "..(m.Reason=="Recorded block not found in loaded map"and"Ранее записанный блок не найден: сначала загрузи сохранённую часть карты."or"Используй Compare; неоднозначные объекты и logic не пропускаются автоматически."))
     end
     if #recovery.Offered>0 then
         local keys={};for _,m in ipairs(recovery.Offered)do keys[m.Key]=true end
@@ -2446,19 +2501,28 @@ do
         return true
     end
     local recovery=makeCrashRecovery({
-        gate=gate,yield=function()task.wait()end,streaming=function()return workspace.StreamingEnabled end,jobId=function()return game.JobId end,
+        gate=gate,yield=function()task.wait()end,clock=os.clock,progress=progress,
+        cooperate=(function()local last=0;return function()if os.clock()-last>=0.004 then task.wait();last=os.clock()end end end)(),
+        streaming=function()return workspace.StreamingEnabled end,jobId=function()return game.JobId end,
         validateWorld=function()
             local current=workspace:FindFirstChild("Map");local core=current and current:FindFirstChild("Core");local destruct=current and current:FindFirstChild("Destructible")
             assert(current==map and core and core:FindFirstChild("Buildable")==coreRoot and destruct and destruct:FindFirstChild("Buildable")==destructRoot and workspace:FindFirstChild("Logic")==logicRoot,"Контейнеры карты заменены: перезапусти скрипт после завершения загрузки карты")
         end,
-        source=function()return state.sourceRaw,state.data,state.sourceFile end,readCheckpoint=Journal.ReadForRecovery,candidates=candidates,snapshot=snapshot,same=same,
+        source=function()return state.sourceRaw,state.data,state.sourceFile end,readCheckpoint=Journal.ReadRecoveryContext,candidates=candidates,snapshot=snapshot,same=same,
         requests=function(data,cp)
             local plan=planFor(data,cp.SkipUnsupportedParts==true)
             return Reconcile.Requests(data,cf(cp.Transform),cp.CopyLogicBlocks,false,plan.Geometry,plan.LogicBundle)
         end,
         begin=function(fresh,seeds)
             previewClear();auditClear()
-            Journal.BeginRecovery(fresh.Raw,fresh.File,cf(fresh.Checkpoint.Transform),fresh.Checkpoint.CopyLogicBlocks,fresh.Checkpoint.SkipUnsupportedParts,seeds,fresh.Checkpoint)
+            progress("Запись контрольной точки",0,#seeds)
+            if fresh.Checkpoint.RecoveryOnly then
+                Journal.BeginRecovery(fresh.Raw,fresh.File,cf(fresh.Checkpoint.Transform),fresh.Checkpoint.CopyLogicBlocks,fresh.Checkpoint.SkipUnsupportedParts,seeds,fresh.Checkpoint)
+            else
+                Journal.Activate(fresh.Checkpoint)
+                for i,entry in ipairs(seeds)do Journal.Bind(entry.Part,entry.Request,false);if i%512==0 then gate();task.wait()end end
+                Journal.Save()
+            end
             state.acquireMatches=fresh.Matches;state.recoverySnapshots=fresh.Snapshots;state.recoverySame=same
             state.job.RecoverySummary=fresh.Summary
         end,
@@ -2497,6 +2561,24 @@ do
     end))
     connect(open.MouseButton1Click,idle(function()assert(path.Text~="","Укажи имя файла");loadCurrent(path.Text);for n,b in pairs(bodies)do b.Visible=n=="Build"end end))
     connect(copy.MouseButton1Click,idle(function()assert(type(setclipboard)=="function","Открой http://127.0.0.1:8765 в браузере");setclipboard("http://127.0.0.1:8765");log("Адрес обработчика скопирован")end))
+end
+do
+    local disabled={}
+    state.onBusyChanged=function(busy)
+        if busy then
+            for _,body in pairs(bodies)do for _,button in ipairs(body:GetDescendants())do
+                if button:IsA("TextButton")and button~=pauseButton and button~=stopButton and button~=modeButton then
+                    local hasInteractable,interactable=pcall(function()return button.Interactable end)
+                    disabled[button]={Active=button.Active,Auto=button.AutoButtonColor,Text=button.TextTransparency,Background=button.BackgroundTransparency,Interactable=interactable,HasInteractable=hasInteractable and type(interactable)=="boolean"}
+                    if hasInteractable and type(interactable)=="boolean"then button.Interactable=false end
+                    button.Active=false;button.AutoButtonColor=false;button.TextTransparency=0.45;button.BackgroundTransparency=0.45
+                end
+            end end
+        else
+            for button,prior in pairs(disabled)do if button.Parent then button.Active=prior.Active;button.AutoButtonColor=prior.Auto;button.TextTransparency=prior.Text;button.BackgroundTransparency=prior.Background;if prior.HasInteractable then button.Interactable=prior.Interactable end end end
+            disabled={}
+        end
+    end
 end
 local minimized=false
 local function setMinimized(value)

@@ -1,5 +1,5 @@
 {
-  "Version": "0.1.11",
+  "Version": "0.1.12",
   "Success": true,
   "Geometry": 65,
   "LogicBlocks": 10,
@@ -24,13 +24,13 @@
   "Compilation": "Fengari 0.1.4 / Lua 5.3",
   "Environment": "Modeled server; not Roblox",
   "TargetExecutionVerified": false,
-  "ScriptSHA256": "c2030d9a24414f2a77b8c94eaa9efad65aa148525e9a9bec00cd35816aff96c9",
+  "ScriptSHA256": "6e89c7a042146242ae10939430ab7bf15eb9a7b1fde0850e42182963f1636a7f",
   "CaptureUnusualDMGPreserved": true,
   "NonfiniteNumbersTaggedJSON": true,
   "UnsupportedRestoreRejectedBeforeCreate": true,
   "SaveReadbackExact": true,
   "UniqueAutomaticFilenames": true,
-  "MemoryBudgetMB": 4096,
+  "MemoryBudgetMB": 8192,
   "MemorySensorUnavailableDoesNotBlock": true,
   "CreateJournalAfterMemoryGate": true,
   "CancellationAfterThrottleChecked": true,
@@ -216,5 +216,33 @@
     },
     "TargetFullRecoveryBuildVerified": false,
     "UIRuntimeLaunchVerified": true
+  },
+  "RecoveryUX": {
+    "TimeBudgetedYieldSeconds": 0.004,
+    "PhaseProgress": true,
+    "DirectTaggedLookup": true,
+    "DuplicateClicksPreserveStatus": true,
+    "BusyThroughFinalCheckpoint": true,
+    "UnlockAfterFinalizationError": true,
+    "BusyUIWithInteractableFallback": true,
+    "PauseStopSpeedAvailable": true,
+    "SameServerRecoveryContext": true,
+    "ResumeUsesPreciseMatching": true,
+    "PendingNeverRetried": true,
+    "KnownAbsentNotGuessed": true,
+    "MemoryPauseGuidance": true,
+    "UserRequestedMemoryLimitSaved": 8192,
+    "NativeBenchmark": {
+      "Seconds": 3.0488427,
+      "SourceSlots": 50175,
+      "Candidates": 11614,
+      "Yields": 289,
+      "Slot13333": "Missing",
+      "WorldCommands": 0,
+      "ComparableWorld": false
+    },
+    "UIRuntimeLaunchVerified": true,
+    "FullRecoveryVerified": false,
+    "NativeBusyButtonCheck": true
   }
 }

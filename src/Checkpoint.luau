@@ -22,10 +22,12 @@ return function(D)
         assert(#candidates>0,"Контрольной точки нет. Для старой постройки используй Compare или Only settings.")
         local cp=candidates[1]
         assert(cp.PlaceId==D.placeId and cp.PlaceVersion==D.placeVersion,"Другая версия игры в контрольной точке")
-        if recovery then
+        if recovery==true then
             assert(type(cp.JobId)=="string"and cp.JobId~=D.jobId,"Сервер не изменился: используй обычный Resume")
-        else
+        elseif recovery~="either"then
             assert(cp.JobId==D.jobId,"Контрольная точка другого сервера. Используй «После краша: анализ» для сопоставления уже построенного.")
+        else
+            assert(type(cp.JobId)=="string","Invalid checkpoint server")
         end
         assert(type(cp.SourceShadow)=="string"and cp.SourceShadow:match("^zero_jjs_resume_source_%w+%.autov2$"),"Invalid source snapshot path")
         assert(D.read(cp.SourceShadow)==raw,"Загружен другой файл: исходные байты не совпадают с контрольной точкой")
@@ -36,7 +38,7 @@ return function(D)
             for key,r in pairs(outstanding)do if not cp.Records[key]then r.Pending=true;cp.Records[key]=r end end
         else cp.IncompleteMetadata=true end
         if damaged then cp.IncompleteMetadata=true end
-        if recovery then
+        if recovery==true or(recovery=="either"and cp.JobId~=D.jobId)then
             -- Requests sent to an old JobId cannot be in flight in this server.
             -- Keep only observed confirmed poses as hints; never activate old cp.
             local confirmed,oldPending={},{ };local ignored=0
@@ -47,6 +49,7 @@ return function(D)
     end
     function C.Read(raw)return read(raw,false)end
     function C.ReadForRecovery(raw)return read(raw,true)end
+    function C.ReadRecoveryContext(raw)return read(raw,"either")end
     function C.Activate(cp)
         assert(not cp.RecoveryOnly and cp.JobId==D.jobId,"Old-server checkpoint cannot be activated")
         current=cp;refs={};pending={}

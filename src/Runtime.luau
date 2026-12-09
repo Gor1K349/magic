@@ -1,4 +1,4 @@
--- zero JJS Builder 0.1.11; standalone, no upstream AutoBuilder code or UI library.
+-- zero JJS Builder 0.1.12; standalone, no upstream AutoBuilder code or UI library.
 local PROFILE={PlaceId=9391468976,PlaceVersion=3695,Timeout=8,RetryCount=2,RecoveryPositionEpsilon=0.001}
 local MODES={Normal={Delay=0.08,Window=1,Batch=1},Rapid={Delay=0.04,Window=2,Batch=16},Batch={Delay=0.03,Window=4,Batch=48}}
 assert(game.PlaceId==PROFILE.PlaceId,"zero: открой Jujutsu Shenanigans")
@@ -25,7 +25,7 @@ local coreRoot=assert(map:FindFirstChild("Core"),"Map.Core missing"):FindFirstCh
 local destructRoot=assert(map:FindFirstChild("Destructible"),"Map.Destructible missing"):FindFirstChild("Buildable")
 local logicRoot=assert(workspace:FindFirstChild("Logic"),"Workspace.Logic missing")
 assert(coreRoot and destructRoot,"Buildable folders missing")
-local config={Mode="Batch",Delay=0.03,CopyLogicBlocks=true,SaveWorldPosition=true,OriginalPosition=true,PreviewEnabled=true,Offset={0,0,-25},Rotation=0,RollbackOnError=false,GroundSnap=false,RollbackPolicyVersion=2,MaxMemoryMB=4096,SkipUnsupportedParts=true,MaxObjects=0}
+local config={Mode="Batch",Delay=0.03,CopyLogicBlocks=true,SaveWorldPosition=true,OriginalPosition=true,PreviewEnabled=true,Offset={0,0,-25},Rotation=0,RollbackOnError=false,GroundSnap=false,RollbackPolicyVersion=2,MaxMemoryMB=8192,SkipUnsupportedParts=true,MaxObjects=0}
 local configPath="zero_jjs_builder_config.json"
 if type(isfile)=="function"and isfile(configPath)then
     local ok,saved=pcall(function()return Http:JSONDecode(readfile(configPath))end)
@@ -61,7 +61,7 @@ local function widget(parent,class,text,x,y,w,h)
     v.Text,v.TextWrapped,v.Parent=text,true,parent
     return v
 end
-local title=widget(panel,"TextButton","zero | JJS Builder 0.1.11",14,10,406,34)
+local title=widget(panel,"TextButton","zero | JJS Builder 0.1.12",14,10,406,34)
 title.BackgroundTransparency=1
 local minimizeButton=widget(panel,"TextButton","—",436,10,36,34)
 local closeButton=widget(panel,"TextButton","×",478,10,36,34)
@@ -96,7 +96,7 @@ local function checkpoint(force)
         if not saved then state.job.CheckpointError=tostring(why)end
     end
     state.job.Created=#state.created
-    state.job.Running=state.busy
+    state.job.Running=state.busy and not state.finishing
     local ok,err=pcall(function()writefile("zero_jjs_live_report.json",Http:JSONEncode(safeNumbers and safeNumbers(state.job)or state.job))end)
     if not ok then warn("zero: live report write failed: "..tostring(err))end
 end
@@ -154,7 +154,8 @@ local Memory=makeMemoryBudget({
         state.paused=true
         if state.releaseCaches then state.releaseCaches()end
         if state.job then state.job.MemoryPause={UsedMB=used,LimitMB=limit}end
-        log("Пауза по памяти: "..math.floor(used).." / "..limit.." MB. Созданные объекты сохранены.")
+        if state.onMemoryPause then state.onMemoryPause()end
+        log("Пауза по памяти: "..math.floor(used).." / "..limit.." MB. Options → лимит памяти, затем Pause / Resume. Объекты сохранены.")
         checkpoint(true)
     end,
 })
@@ -321,7 +322,7 @@ local Reconcile=makeReconcile({
     cf=cf,vec=vec,color=color,pack=pack,gate=gate,apply=apply,progress=progress,live=live,
     compress=function(s)return codec.to_zstd(s)end,
     position=function(v)local p=v.Position;return {p.X,p.Y,p.Z}end,
-    yield=function()task.wait()end,
+    yield=function()task.wait()end,clock=os.clock,
     near=function(p,pose)return(p.Position-pose.Position).Magnitude<0.025 end,
     exactNear=function(p,pose)return(p.Position-pose.Position).Magnitude<=PROFILE.RecoveryPositionEpsilon end,
     initialGeometry=function(r)
@@ -563,22 +564,27 @@ local function rollback(startIndex)
     return ok,err
 end
 local function run(label,fn,isBuild)
-    if state.busy then log("Дождись завершения текущей операции");return end
+    if state.busy then return false end
     state.busy,state.cancel,state.paused=true,false,false
+    state.finishing=false;state.activeLabel=label
+    if state.onBusyChanged then pcall(state.onBusyChanged,true)end
+    log(label..": подготовка…")
     state.pauseRequested=false
     Journal.Deactivate();state.acquireMatches=nil;state.settingsOnly=false;state.reusedParts={}
     state.recoverySnapshots=nil;state.recoverySame=nil
     state.job={Format="ZeroJJSReportV1",Operation=label,PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,StartedAt=os.time(),PausedSeconds=0,Commands=0,Retries=0,AdaptiveDelay=config.Delay,Success=false,OwnedAtStart=#state.created}
-    state.job.AppVersion="0.1.11";Memory.Sample(true)
+    state.job.AppVersion="0.1.12";Memory.Sample(true)
     local started=os.clock()
     task.spawn(function()
         local ok,result=pcall(fn)
+        state.finishing=true
+        local finished,finishError=pcall(function()
         if ok then
             state.job.Success=not(type(result)=="table"and result.Success==false);state.job.Result=result
             state.job.Incomplete=type(result)=="table"and(result.DeferredParts or 0)>0 or nil
             if type(result)=="table"and result.RecoveryReview then
                 local s=result.Summary
-                log((result.RecoveryChanged and"Карта изменилась; проверь новый результат. "or"").."После краша: найдено "..s.Matched..", отсутствует "..s.Missing..", спорных "..(s.Ambiguous+s.Unresolved)..". "..(s.CanRecover and"Нажми «Достроить отсутствующее» для восстановления."or"Ничего не изменено. Проверь спорные блоки в Compare."))
+                log((result.RecoveryChanged and"Карта изменилась; проверь новый результат. "or"").."После краша: найдено "..s.Matched..", отсутствует "..s.Missing..", спорных "..(s.Ambiguous+s.Unresolved)..". "..((s.KnownAbsent or 0)>0 and"Ранее записанные блоки не найдены: сначала загрузи сохранённую часть карты."or(s.CanRecover and"Нажми «Достроить отсутствующее» для восстановления."or"Ничего не изменено. Проверь спорные блоки в Compare.")))
             elseif type(result)=="table"and result.ContinuationOffered then
                 log("Продолжение остановлено: "..#result.Offered.." неподтверждённых Create. Нажми «Продолжить без "..#result.Offered.." спорных», чтобы отложить их и достроить остальное. Эти блоки не будут повторно созданы.")
             elseif type(result)=="table"and result.Saved then
@@ -614,12 +620,20 @@ local function run(label,fn,isBuild)
         local saved,err=pcall(function()writefile(file,Http:JSONEncode(safeNumbers(state.job)))end)
         if not saved then warn("zero: report write failed: "..tostring(err))end
         details.Text="Команд: "..state.job.Commands.." | повторов: "..state.job.Retries.." | "..string.format("%.1f",state.job.Duration).." с | "..file
-        state.busy,state.paused=false,false
-        state.recoverySnapshots=nil;state.recoverySame=nil
         state.pauseRequested=false
         if state.onPauseReset then state.onPauseReset()end
         checkpoint(true)
+        end)
+        state.recoverySnapshots=nil;state.recoverySame=nil
+        state.busy,state.paused,state.pauseRequested,state.finishing=false,false,false,false
+        if state.job then state.job.Running=false end
+        if state.onBusyChanged then pcall(state.onBusyChanged,false)end
+        if not finished then
+            if state.job then state.job.FinalizationError=tostring(finishError)end
+            log("Ошибка сохранения результата: "..tostring(finishError)..". Операция остановлена; интерфейс разблокирован.")
+        end
     end)
+    return true
 end
 local build=bodies.Build
 local filename=widget(build,"TextBox",old and type(old.sourceFile)=="string"and old.sourceFile or"zero_jjs_recovered.autov2",0,0,502,36);filename.ClearTextOnFocus=false
@@ -632,6 +646,7 @@ local buildButton=widget(build,"TextButton","BUILD",0,178,502,55);buildButton.Ba
 local pauseButton=widget(build,"TextButton","Pause / Resume",0,244,160,40)
 state.onPauseReady=function()pauseButton.Text="Продолжить (Build Mode вкл.)"end
 state.onPauseReset=function()pauseButton.Text="Pause / Resume"end
+state.onMemoryPause=function()pauseButton.Text="Пауза: память"end
 local stopButton=widget(build,"TextButton","Stop",171,244,160,40)
 local destroyButton=widget(build,"TextButton","Destroy created",342,244,160,40)
 local hideButton=widget(build,"TextButton","Скрыть предпросмотр",0,294,246,36)
@@ -735,7 +750,7 @@ end
 state.releaseCaches=function()
     previewClear();auditClear();state.auditScan=nil;state.auditSelected={}
 end
-local function idle(fn)return function(...)if state.busy then log("Настройки заблокированы до завершения операции");return end;local ok,err=pcall(fn,...);if not ok then log(tostring(err))end end end
+local function idle(fn)return function(...)if state.busy then return end;local ok,err=pcall(fn,...);if not ok then log(tostring(err))end end end
 local function flag(button,key,label)
     button.Text=(config[key]and"[✓] "or"[ ] ")..label
     connect(button.MouseButton1Click,idle(function()
@@ -819,7 +834,7 @@ local function saveCurrent(selected,requestedName)
     gate()
     local partialOK,partialPlan=pcall(function()local _,plan=Transfer.Validate(data,{SkipUnsupportedParts=true,MaxObjects=config.MaxObjects});return plan end)
     gate()
-    data.ExporterVersion="0.1.11"
+    data.ExporterVersion="0.1.12"
     data.RestoreValidation={Pass=restorable,Error=not restorable and tostring(restoreError)or nil}
     data.PartialRestoreValidation={Pass=partialOK,Skipped=partialOK and partialPlan.Skipped or nil,Error=not partialOK and tostring(partialPlan)or nil}
     local name=(requestedName or saveName.Text):match("^%s*(.-)%s*$")
@@ -860,14 +875,14 @@ connect(resumeButton.MouseButton1Click,function()run("Продолжение",fu
     local plan=planFor(state.data,cp.SkipUnsupportedParts==true)
     local requests=Reconcile.Requests(state.data,shift,cp.CopyLogicBlocks,false,plan.Geometry,plan.LogicBundle)
     progress("Поиск блоков контрольной точки",0,#requests)
-    local matched=Reconcile.Match(requests,candidates(),{Token=cp.Token,Records=cp.Records})
+    local matched=Reconcile.ResumeMatch(requests,candidates(),cp)
     local offer=state.resumeOffer
     local accepted=offer and offer.Raw==state.sourceRaw and offer.Token==cp.Token and offer.Keys or nil
     local recovery=Reconcile.ResumePlan(requests,matched,cp,accepted)
     if #recovery.Blocked>0 then
         state.resumeOffer=nil;resumeButton.Text="Resume / продолжить"
         local m=recovery.Blocked[1]
-        error("Продолжение остановлено: "..m.Key.." ("..m.Status.."). Используй Compare; неоднозначные объекты и logic не пропускаются автоматически.")
+        error("Продолжение остановлено: "..m.Key.." ("..m.Status.."). "..(m.Reason=="Recorded block not found in loaded map"and"Ранее записанный блок не найден: сначала загрузи сохранённую часть карты."or"Используй Compare; неоднозначные объекты и logic не пропускаются автоматически."))
     end
     if #recovery.Offered>0 then
         local keys={};for _,m in ipairs(recovery.Offered)do keys[m.Key]=true end
@@ -959,19 +974,28 @@ do
         return true
     end
     local recovery=makeCrashRecovery({
-        gate=gate,yield=function()task.wait()end,streaming=function()return workspace.StreamingEnabled end,jobId=function()return game.JobId end,
+        gate=gate,yield=function()task.wait()end,clock=os.clock,progress=progress,
+        cooperate=(function()local last=0;return function()if os.clock()-last>=0.004 then task.wait();last=os.clock()end end end)(),
+        streaming=function()return workspace.StreamingEnabled end,jobId=function()return game.JobId end,
         validateWorld=function()
             local current=workspace:FindFirstChild("Map");local core=current and current:FindFirstChild("Core");local destruct=current and current:FindFirstChild("Destructible")
             assert(current==map and core and core:FindFirstChild("Buildable")==coreRoot and destruct and destruct:FindFirstChild("Buildable")==destructRoot and workspace:FindFirstChild("Logic")==logicRoot,"Контейнеры карты заменены: перезапусти скрипт после завершения загрузки карты")
         end,
-        source=function()return state.sourceRaw,state.data,state.sourceFile end,readCheckpoint=Journal.ReadForRecovery,candidates=candidates,snapshot=snapshot,same=same,
+        source=function()return state.sourceRaw,state.data,state.sourceFile end,readCheckpoint=Journal.ReadRecoveryContext,candidates=candidates,snapshot=snapshot,same=same,
         requests=function(data,cp)
             local plan=planFor(data,cp.SkipUnsupportedParts==true)
             return Reconcile.Requests(data,cf(cp.Transform),cp.CopyLogicBlocks,false,plan.Geometry,plan.LogicBundle)
         end,
         begin=function(fresh,seeds)
             previewClear();auditClear()
-            Journal.BeginRecovery(fresh.Raw,fresh.File,cf(fresh.Checkpoint.Transform),fresh.Checkpoint.CopyLogicBlocks,fresh.Checkpoint.SkipUnsupportedParts,seeds,fresh.Checkpoint)
+            progress("Запись контрольной точки",0,#seeds)
+            if fresh.Checkpoint.RecoveryOnly then
+                Journal.BeginRecovery(fresh.Raw,fresh.File,cf(fresh.Checkpoint.Transform),fresh.Checkpoint.CopyLogicBlocks,fresh.Checkpoint.SkipUnsupportedParts,seeds,fresh.Checkpoint)
+            else
+                Journal.Activate(fresh.Checkpoint)
+                for i,entry in ipairs(seeds)do Journal.Bind(entry.Part,entry.Request,false);if i%512==0 then gate();task.wait()end end
+                Journal.Save()
+            end
             state.acquireMatches=fresh.Matches;state.recoverySnapshots=fresh.Snapshots;state.recoverySame=same
             state.job.RecoverySummary=fresh.Summary
         end,
@@ -1010,6 +1034,24 @@ do
     end))
     connect(open.MouseButton1Click,idle(function()assert(path.Text~="","Укажи имя файла");loadCurrent(path.Text);for n,b in pairs(bodies)do b.Visible=n=="Build"end end))
     connect(copy.MouseButton1Click,idle(function()assert(type(setclipboard)=="function","Открой http://127.0.0.1:8765 в браузере");setclipboard("http://127.0.0.1:8765");log("Адрес обработчика скопирован")end))
+end
+do
+    local disabled={}
+    state.onBusyChanged=function(busy)
+        if busy then
+            for _,body in pairs(bodies)do for _,button in ipairs(body:GetDescendants())do
+                if button:IsA("TextButton")and button~=pauseButton and button~=stopButton and button~=modeButton then
+                    local hasInteractable,interactable=pcall(function()return button.Interactable end)
+                    disabled[button]={Active=button.Active,Auto=button.AutoButtonColor,Text=button.TextTransparency,Background=button.BackgroundTransparency,Interactable=interactable,HasInteractable=hasInteractable and type(interactable)=="boolean"}
+                    if hasInteractable and type(interactable)=="boolean"then button.Interactable=false end
+                    button.Active=false;button.AutoButtonColor=false;button.TextTransparency=0.45;button.BackgroundTransparency=0.45
+                end
+            end end
+        else
+            for button,prior in pairs(disabled)do if button.Parent then button.Active=prior.Active;button.AutoButtonColor=prior.Auto;button.TextTransparency=prior.Text;button.BackgroundTransparency=prior.Background;if prior.HasInteractable then button.Interactable=prior.Interactable end end end
+            disabled={}
+        end
+    end
 end
 local minimized=false
 local function setMinimized(value)

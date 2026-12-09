@@ -153,7 +153,24 @@ D.apply=function(_,args,check)
  end end;assert(check(),"Readback failed: "..args[1])
 end
 T=Transfer(D,Logic)
-result=recovery.Apply()
+local realBuild=E.build
+E.build=function()error("modelled memory pause then Stop")end
+assert(not pcall(recovery.Apply)and newCreates==0 and begins==1)
+local context=C.ReadRecoveryContext("source-v1")
+assert(not context.RecoveryOnly and context.JobId==job and context.RecoveredFromOtherServer)
+assert(not pcall(C.ReadForRecovery,"source-v1"),"Strict cross-server-only reader changed")
+E.readCheckpoint=C.ReadRecoveryContext
+E.begin=function(fresh,seeds)
+    assert(not fresh.Checkpoint.RecoveryOnly)
+    C.Activate(fresh.Checkpoint)
+    for _,entry in ipairs(seeds)do C.Bind(entry.Part,entry.Request,false)end
+    C.Save();activeFresh=fresh
+end
+E.build=realBuild
+local resumed=CrashRecovery(E,R)
+local review=resumed.Analyze()
+assert(review.Summary.CanRecover and review.Summary.Matched==2 and review.Summary.Missing==2)
+result=resumed.Apply()
 assert(result.Success and result.CrossServerRecovery and result.RecoveredExisting==2 and result.InitiallyMissing==2)
 assert(newCreates==2 and builds==1 and begins==1,"Recovery duplicated existing objects")
 assert(existing.Size[1]==2 and existing.Color[1]==1 and logic.Attributes.IMG=="000123"and logic.Attributes.I=="001")

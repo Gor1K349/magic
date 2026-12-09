@@ -1,14 +1,25 @@
 -- Read-only matching and difference planning. No Create/Delete command lives here.
 return function(D,Logic)
     local R={}
+    local lastYield=0
+    local function step(phase,i,n)
+        if i%128~=0 and i~=n then return end
+        D.gate()
+        if D.progress then D.progress(phase,i,n)end
+        if D.yield then
+            if D.clock then
+                if D.clock()-lastYield>=0.004 then D.yield();lastYield=D.clock()end
+            elseif i%128==0 then D.yield()end
+        end
+    end
     function R.Requests(data,shift,copyLogic,onlyLogic,geometry,logicBundle)
         local requests={}
         if not onlyLogic then
-            for i,p in ipairs(data.Parts)do if not geometry or geometry[i]then requests[#requests+1]={Key="g:"..i,Kind="geometry",Index=i,Name=assert(Logic.GeometrySpec(p)).Name,ClassName=p.ClassName,CFrame=shift*D.cf(p.CFrame),Size=p.Size,Record=p}end end
+            for i,p in ipairs(data.Parts)do if not geometry or geometry[i]then requests[#requests+1]={Key="g:"..i,Kind="geometry",Index=i,Name=assert(Logic.GeometrySpec(p)).Name,ClassName=p.ClassName,CFrame=shift*D.cf(p.CFrame),Size=p.Size,Record=p}end;step("Подготовка геометрии",i,#data.Parts)end
         end
         local bundle=logicBundle or data.LogicBlocks
         if copyLogic and bundle then
-            for i,p in ipairs(bundle.Blocks)do requests[#requests+1]={Key="l:"..i,Kind="logic",Index=i,Name=p.Name,ClassName=p.ClassName,CFrame=shift*D.cf(p.WorldCFrame),Size=p.Size,Record=p}end
+            for i,p in ipairs(bundle.Blocks)do requests[#requests+1]={Key="l:"..i,Kind="logic",Index=i,Name=p.Name,ClassName=p.ClassName,CFrame=shift*D.cf(p.WorldCFrame),Size=p.Size,Record=p};step("Подготовка logic",i,#bundle.Blocks)end
         end
         return requests
     end
@@ -22,7 +33,7 @@ return function(D,Logic)
         local function prefix(kind,class,name)return kind..":"..class..":"..(kind=="logic"and name or"")..":"end
         local function cell(v)return math.floor(v/0.1)end
         if D.position then
-            for _,c in ipairs(candidates)do
+            for i,c in ipairs(candidates)do
                 local v=D.position(c.Part)
                 local key=prefix(c.Kind,c.ClassName,c.Name)..cell(v[1])..":"..cell(v[2])..":"..cell(v[3])
                 grid[key]=grid[key]or{};grid[key][#grid[key]+1]=c
@@ -31,10 +42,14 @@ return function(D,Logic)
                     spatial[skey]=spatial[skey]or{};spatial[skey][#spatial[skey]+1]=c
                 end
                 if c.Tag then tags[c.Tag]=tags[c.Tag]or{};tags[c.Tag][#tags[c.Tag]+1]=c end
+                step("Индексирование карты",i,#candidates)
             end
         end
         local function nearby(r,hint)
             if not D.position then return candidates end
+            local own={}
+            for _,c in ipairs(options.Token and tags[options.Token.."|"..r.Key]or{})do if compatible(c,r)then own[#own+1]=c end end
+            if #own>0 then return own end
             local result,seen={},{}
             local function add(c)if not seen[c.Part]then result[#result+1]=c;seen[c.Part]=true end end
             local function around(pose)
@@ -54,6 +69,7 @@ return function(D,Logic)
             D.gate()
             local exact,tagged,occupied,occupiedParts={},{},false,{}
             local hint=options.Records and options.Records[r.Key]
+            local hintPose=hint and D.cf(hint.CFrame)
             local pendingHint=options.SpawnHints and options.SpawnHints[r.Key]
             local initialPose,initialSize
             if pendingHint and pendingHint.Kind==r.Kind and pendingHint.ClassName==r.ClassName and D.initialGeometry then initialPose,initialSize=D.initialGeometry(r)end
@@ -65,7 +81,6 @@ return function(D,Logic)
                     if mine then tagged[#tagged+1]=c end
                     local foreign=options.Token and c.Tag and not mine
                     if(options.StrictPosition and D.exactNear(c.Part,r.CFrame)or not options.StrictPosition and D.near(c.Part,r.CFrame))then occupied=true end
-                    local hintPose=hint and D.cf(hint.CFrame)
                     if not foreign and((positionFits(c.Part,r.CFrame)and D.poseMatches(c.Part,r.CFrame,r.Size))or(hint and positionFits(c.Part,hintPose)and D.poseMatches(c.Part,hintPose,hint.Size))or(initialPose and positionFits(c.Part,initialPose)and D.poseMatches(c.Part,initialPose,initialSize)))then exact[#exact+1]=c end
                 end
             end
@@ -77,7 +92,7 @@ return function(D,Logic)
             local entry={Key=r.Key,Request=r,Status=status,Candidates=found,Part=#found==1 and found[1].Part or nil,OccupiedParts=options.CheckAllOccupancy and occupiedParts or nil}
             matches[r.Key]=entry
             for _,c in ipairs(found)do uses[c.Part]=(uses[c.Part]or 0)+1 end
-            if D.yield and i%25==0 then D.yield()end
+            step("Сопоставление построенного",i,#requests)
         end
         -- Reject many-to-one assignment, even when each individual search had one hit.
         for _,m in pairs(matches)do
@@ -85,10 +100,9 @@ return function(D,Logic)
         end
         return matches
     end
-    function R.RecoverMatch(requests,candidates,checkpoint)
-        assert(checkpoint.RecoveryOnly and checkpoint.JobId~=checkpoint.RecoveryJobId,"Cross-server recovery requires a checked old checkpoint")
+    local function recoveryMatch(requests,candidates,checkpoint,crossServer)
         assert(D.exactNear,"Recovery position validator missing")
-        local matches=R.Match(requests,candidates,{Token=checkpoint.Token,Records=checkpoint.Records,SpawnHints=checkpoint.RecoveryPending,CheckAllOccupancy=true,AllowMissingRecorded=true,StrictPosition=true})
+        local matches=R.Match(requests,candidates,{Token=checkpoint.Token,Records=checkpoint.Records,SpawnHints=crossServer and checkpoint.RecoveryPending or nil,CheckAllOccupancy=true,AllowMissingRecorded=crossServer,StrictPosition=true})
         for _,r in ipairs(requests)do
             local m=matches[r.Key]
             if m.Status=="Matched"and r.Kind=="geometry"and D.geometryMatches and not D.geometryMatches(m.Part,r.Record)then
@@ -100,15 +114,16 @@ return function(D,Logic)
         -- Surplus duplicates and non-equivalent objects stay ambiguous.
         if D.recoveryEquivalent and D.geometryMatches then
             local byPart,eligible={},{}
-            for _,r in ipairs(requests)do
+            for i,r in ipairs(requests)do
                 local m=matches[r.Key]
                 if r.Kind=="geometry"and(m.Status=="Matched"or m.Status=="Ambiguous")and #m.Candidates>0 then
                     eligible[r.Key]=true
                     for _,c in ipairs(m.Candidates)do byPart[c.Part]=byPart[c.Part]or{};byPart[c.Part][#byPart[c.Part]+1]=r.Key end
                 end
+                step("Проверка совпадений",i,#requests)
             end
             local visited={}
-            for _,r in ipairs(requests)do if eligible[r.Key]and not visited[r.Key]then
+            for i,r in ipairs(requests)do if eligible[r.Key]and not visited[r.Key]then
                 local keys,parts,partSet={r.Key},{},{}
                 visited[r.Key]=true;local cursor=1
                 while cursor<=#keys do
@@ -117,12 +132,13 @@ return function(D,Logic)
                         partSet[c.Part]=true;parts[#parts+1]=c.Part
                         for _,other in ipairs(byPart[c.Part]or{})do if not visited[other]then visited[other]=true;keys[#keys+1]=other end end
                     end end
-                    if D.yield and cursor%100==0 then D.yield()end
+                    step("Проверка группы",cursor,#keys)
                 end
-                local interchangeable=#keys>1 and #keys<=128 and #parts<=#keys
+                local interchangeable=#keys>1 and #keys<=128 and #parts<=#keys and(crossServer or #parts==#keys)
                 if interchangeable then
                     for _,key in ipairs(keys)do
                         local m=matches[key]
+                        if not crossServer and checkpoint.Records[key]and checkpoint.Records[key].Pending then interchangeable=false;break end
                         if #m.Candidates~=#parts then interchangeable=false;break end
                         for _,c in ipairs(m.Candidates)do if not D.geometryMatches(c.Part,m.Request.Record)or not D.recoveryEquivalent(parts[1],c.Part)then interchangeable=false;break end end
                         if not interchangeable then break end
@@ -134,22 +150,35 @@ return function(D,Logic)
                         local m=matches[key];m.Part=parts[i];m.Status=m.Part and"Matched"or"Missing";m.EquivalentGeometryGroup=true
                     end
                 end
-            end end
+            end;step("Сопоставление групп",i,#requests)end
         end
         local claimed={}
         for key,m in pairs(matches)do if m.Status=="Matched"then claimed[m.Part]=key end end
-        for _,r in ipairs(requests)do
+        for i,r in ipairs(requests)do
             local m=matches[r.Key]
             if m.Status=="Unresolved"and not m.Reason and #m.Candidates==0 then
                 local occupied=m.OccupiedParts or{}
                 local consumed=#occupied>0
                 for _,p in ipairs(occupied)do if not claimed[p]then consumed=false;break end end
-                if consumed then
+                if consumed and(crossServer or not(checkpoint.Records and checkpoint.Records[r.Key]))then
                     m.Status="Missing";m.Part=nil;m.ConsumedOccupancy=true
                 end
             end
+            if not crossServer and checkpoint.IncompleteMetadata and m.Status=="Missing"then m.Status="Unresolved";m.Reason="Checkpoint metadata incomplete"end
+            if not crossServer and m.Status=="Unresolved"and not m.Reason and #m.Candidates==0 and checkpoint.Records[r.Key]then
+                m.Reason=checkpoint.Records[r.Key].Pending and"Current-server Create unconfirmed"or"Recorded block not found in loaded map"
+            end
+            step("Проверка отсутствующих",i,#requests)
         end
         return matches
+    end
+    function R.RecoverMatch(requests,candidates,checkpoint)
+        assert(checkpoint.RecoveryOnly and checkpoint.JobId~=checkpoint.RecoveryJobId,"Cross-server recovery requires a checked old checkpoint")
+        return recoveryMatch(requests,candidates,checkpoint,true)
+    end
+    function R.ResumeMatch(requests,candidates,checkpoint)
+        assert(not checkpoint.RecoveryOnly,"Old-server checkpoint cannot resume directly")
+        return recoveryMatch(requests,candidates,checkpoint,false)
     end
     local function brief(value)
         if type(value)=="string"and #value>160 then return {Type="string",Bytes=#value,Prefix=string.sub(value,1,80)}end
@@ -169,8 +198,8 @@ return function(D,Logic)
             elseif m.Status=="Unresolved"and r.Kind=="geometry"and hint and hint.Pending and not checkpoint.IncompleteMetadata then
                 if accepted and accepted[r.Key]then deferred[r.Index]=r.Key
                 else offered[#offered+1]={Key=r.Key,Status=m.Status,Index=r.Index,Name=r.Name,Reason="Create sent, acknowledgment missing"}end
-            else blocked[#blocked+1]={Key=r.Key,Status=m.Status,Name=r.Name}end
-            if D.yield and i%100==0 then D.yield()end
+            else blocked[#blocked+1]={Key=r.Key,Status=m.Status,Name=r.Name,Reason=m.Reason}end
+            step("Проверка продолжения",i,#requests)
         end
         return{DeferredGeometry=deferred,Offered=offered,Blocked=blocked,CanContinue=#offered==0 and #blocked==0}
     end
@@ -183,7 +212,7 @@ return function(D,Logic)
             scan.Rows[#scan.Rows+1]={Id=m.Key.."/"..op,Key=m.Key,Kind=m.Request.Kind,Index=m.Request.Index,Name=m.Request.Name,Property=op,Status=m.Status,Expected=brief(expected),Actual=brief(actual),Part=m.Part,Request=m.Request,Args=args,Check=check,Prepare=prepare}
             if args then scan.Counts.Differences=scan.Counts.Differences+1 end
         end
-        for _,r in ipairs(requests)do
+        for i,r in ipairs(requests)do
             D.gate()
             local m=matches[r.Key]
             scan.Counts[m.Status]=scan.Counts[m.Status]+1
@@ -236,6 +265,7 @@ return function(D,Logic)
                     row(m,"Inputs",{input,output},actual,{n=4,"Inputs",{p},input,output},function()return(p:GetAttribute("I")or"")==input and(p:GetAttribute("O")or"")==output end)
                 end
             end
+            step("Сравнение настроек",i,#requests)
         end
         return scan
     end

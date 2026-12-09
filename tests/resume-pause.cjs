@@ -125,7 +125,7 @@ local requests={{Key="g:1",Kind="geometry",Index=1,Name="Part"},{Key="g:2",Kind=
 local matches={["g:1"]={Status="Matched"},["g:2"]={Status="Unresolved"}}
 local Reconcile=RECONCILE({gate=function()end},{})
 function Reconcile.Requests()return requests end
-function Reconcile.Match()return matches end
+function Reconcile.ResumeMatch()return matches end
 local function cf(v)return v end
 local function planFor()return{}end
 local function candidates()return{}end
