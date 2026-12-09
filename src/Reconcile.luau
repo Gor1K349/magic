@@ -18,7 +18,7 @@ return function(D,Logic)
     function R.Match(requests,candidates,options)
         options=options or{}
         local matches,uses={},{}
-        local grid,tags={},{}
+        local grid,tags,spatial={},{},{}
         local function prefix(kind,class,name)return kind..":"..class..":"..(kind=="logic"and name or"")..":"end
         local function cell(v)return math.floor(v/0.1)end
         if D.position then
@@ -26,6 +26,10 @@ return function(D,Logic)
                 local v=D.position(c.Part)
                 local key=prefix(c.Kind,c.ClassName,c.Name)..cell(v[1])..":"..cell(v[2])..":"..cell(v[3])
                 grid[key]=grid[key]or{};grid[key][#grid[key]+1]=c
+                if options.CheckAllOccupancy then
+                    local skey=cell(v[1])..":"..cell(v[2])..":"..cell(v[3])
+                    spatial[skey]=spatial[skey]or{};spatial[skey][#spatial[skey]+1]=c
+                end
                 if c.Tag then tags[c.Tag]=tags[c.Tag]or{};tags[c.Tag][#tags[c.Tag]+1]=c end
             end
         end
@@ -37,7 +41,8 @@ return function(D,Logic)
                 local v=D.position(pose);local x,y,z=cell(v[1]),cell(v[2]),cell(v[3])
                 local root=prefix(r.Kind,r.ClassName,r.Name)
                 for a=-1,1 do for b=-1,1 do for c=-1,1 do
-                    for _,candidate in ipairs(grid[root..(x+a)..":"..(y+b)..":"..(z+c)]or{})do add(candidate)end
+                    local key=(x+a)..":"..(y+b)..":"..(z+c)
+                    for _,candidate in ipairs((options.CheckAllOccupancy and spatial[key]or grid[root..key])or{})do add(candidate)end
                 end end end
             end
             around(r.CFrame)
@@ -47,23 +52,29 @@ return function(D,Logic)
         end
         for i,r in ipairs(requests)do
             D.gate()
-            local exact,tagged,occupied={},{},false
+            local exact,tagged,occupied,occupiedParts={},{},false,{}
             local hint=options.Records and options.Records[r.Key]
+            local pendingHint=options.SpawnHints and options.SpawnHints[r.Key]
+            local initialPose,initialSize
+            if pendingHint and pendingHint.Kind==r.Kind and pendingHint.ClassName==r.ClassName and D.initialGeometry then initialPose,initialSize=D.initialGeometry(r)end
+            local function positionFits(part,pose)return not options.StrictPosition or D.exactNear(part,pose)end
             for _,c in ipairs(nearby(r,hint))do
+                if options.CheckAllOccupancy and(options.StrictPosition and D.exactNear(c.Part,r.CFrame)or not options.StrictPosition and D.near(c.Part,r.CFrame))then occupied=true;occupiedParts[#occupiedParts+1]=c.Part end
                 if compatible(c,r)then
                     local mine=options.Token and c.Tag==options.Token.."|"..r.Key
                     if mine then tagged[#tagged+1]=c end
                     local foreign=options.Token and c.Tag and not mine
-                    if D.near(c.Part,r.CFrame)then occupied=true end
-                    if not foreign and(D.poseMatches(c.Part,r.CFrame,r.Size)or(hint and D.poseMatches(c.Part,D.cf(hint.CFrame),hint.Size)))then exact[#exact+1]=c end
+                    if(options.StrictPosition and D.exactNear(c.Part,r.CFrame)or not options.StrictPosition and D.near(c.Part,r.CFrame))then occupied=true end
+                    local hintPose=hint and D.cf(hint.CFrame)
+                    if not foreign and((positionFits(c.Part,r.CFrame)and D.poseMatches(c.Part,r.CFrame,r.Size))or(hint and positionFits(c.Part,hintPose)and D.poseMatches(c.Part,hintPose,hint.Size))or(initialPose and positionFits(c.Part,initialPose)and D.poseMatches(c.Part,initialPose,initialSize)))then exact[#exact+1]=c end
                 end
             end
             local found=#tagged>0 and tagged or exact
             local status
-            if #found==0 then status=(hint or occupied)and"Unresolved"or"Missing"
+            if #found==0 then status=((hint and not options.AllowMissingRecorded)or occupied)and"Unresolved"or"Missing"
             elseif #found==1 then status="Matched"
             else status="Ambiguous"end
-            local entry={Key=r.Key,Request=r,Status=status,Candidates=found,Part=#found==1 and found[1].Part or nil}
+            local entry={Key=r.Key,Request=r,Status=status,Candidates=found,Part=#found==1 and found[1].Part or nil,OccupiedParts=options.CheckAllOccupancy and occupiedParts or nil}
             matches[r.Key]=entry
             for _,c in ipairs(found)do uses[c.Part]=(uses[c.Part]or 0)+1 end
             if D.yield and i%25==0 then D.yield()end
@@ -71,6 +82,72 @@ return function(D,Logic)
         -- Reject many-to-one assignment, even when each individual search had one hit.
         for _,m in pairs(matches)do
             if m.Part and uses[m.Part]>1 then m.Status="Ambiguous";m.Part=nil end
+        end
+        return matches
+    end
+    function R.RecoverMatch(requests,candidates,checkpoint)
+        assert(checkpoint.RecoveryOnly and checkpoint.JobId~=checkpoint.RecoveryJobId,"Cross-server recovery requires a checked old checkpoint")
+        assert(D.exactNear,"Recovery position validator missing")
+        local matches=R.Match(requests,candidates,{Token=checkpoint.Token,Records=checkpoint.Records,SpawnHints=checkpoint.RecoveryPending,CheckAllOccupancy=true,AllowMissingRecorded=true,StrictPosition=true})
+        for _,r in ipairs(requests)do
+            local m=matches[r.Key]
+            if m.Status=="Matched"and r.Kind=="geometry"and D.geometryMatches and not D.geometryMatches(m.Part,r.Record)then
+                m.Status="Unresolved";m.Part=nil;m.Reason="Class/Shape/Style differs"
+            end
+        end
+        -- Symmetric staged geometry can be assigned one-to-one if every edge
+        -- is valid and the physical candidates are observably interchangeable.
+        -- Surplus duplicates and non-equivalent objects stay ambiguous.
+        if D.recoveryEquivalent and D.geometryMatches then
+            local byPart,eligible={},{}
+            for _,r in ipairs(requests)do
+                local m=matches[r.Key]
+                if r.Kind=="geometry"and(m.Status=="Matched"or m.Status=="Ambiguous")and #m.Candidates>0 then
+                    eligible[r.Key]=true
+                    for _,c in ipairs(m.Candidates)do byPart[c.Part]=byPart[c.Part]or{};byPart[c.Part][#byPart[c.Part]+1]=r.Key end
+                end
+            end
+            local visited={}
+            for _,r in ipairs(requests)do if eligible[r.Key]and not visited[r.Key]then
+                local keys,parts,partSet={r.Key},{},{}
+                visited[r.Key]=true;local cursor=1
+                while cursor<=#keys do
+                    local key=keys[cursor];cursor=cursor+1
+                    for _,c in ipairs(matches[key].Candidates)do if not partSet[c.Part]then
+                        partSet[c.Part]=true;parts[#parts+1]=c.Part
+                        for _,other in ipairs(byPart[c.Part]or{})do if not visited[other]then visited[other]=true;keys[#keys+1]=other end end
+                    end end
+                    if D.yield and cursor%100==0 then D.yield()end
+                end
+                local interchangeable=#keys>1 and #keys<=128 and #parts<=#keys
+                if interchangeable then
+                    for _,key in ipairs(keys)do
+                        local m=matches[key]
+                        if #m.Candidates~=#parts then interchangeable=false;break end
+                        for _,c in ipairs(m.Candidates)do if not D.geometryMatches(c.Part,m.Request.Record)or not D.recoveryEquivalent(parts[1],c.Part)then interchangeable=false;break end end
+                        if not interchangeable then break end
+                    end
+                end
+                if interchangeable then
+                    table.sort(keys,function(a,b)return matches[a].Request.Index<matches[b].Request.Index end)
+                    for i,key in ipairs(keys)do
+                        local m=matches[key];m.Part=parts[i];m.Status=m.Part and"Matched"or"Missing";m.EquivalentGeometryGroup=true
+                    end
+                end
+            end end
+        end
+        local claimed={}
+        for key,m in pairs(matches)do if m.Status=="Matched"then claimed[m.Part]=key end end
+        for _,r in ipairs(requests)do
+            local m=matches[r.Key]
+            if m.Status=="Unresolved"and not m.Reason and #m.Candidates==0 then
+                local occupied=m.OccupiedParts or{}
+                local consumed=#occupied>0
+                for _,p in ipairs(occupied)do if not claimed[p]then consumed=false;break end end
+                if consumed then
+                    m.Status="Missing";m.Part=nil;m.ConsumedOccupancy=true
+                end
+            end
         end
         return matches
     end
@@ -100,7 +177,7 @@ return function(D,Logic)
     function R.Scan(data,shift,copyLogic,candidates,options)
         options=options or{}
         local requests=R.Requests(data,shift,copyLogic,options.OnlyLogic,options.Geometry,options.LogicBundle)
-        local matches=R.Match(requests,candidates,options)
+        local matches=options.RecoveryCheckpoint and R.RecoverMatch(requests,candidates,options.RecoveryCheckpoint)or R.Match(requests,candidates,options)
         local scan={Matches=matches,Rows={},Counts={Matched=0,Missing=0,Ambiguous=0,Unresolved=0,Differences=0},Shift=shift,Skipped=options.Skipped or{}}
         local function row(m,op,expected,actual,args,check,prepare)
             scan.Rows[#scan.Rows+1]={Id=m.Key.."/"..op,Key=m.Key,Kind=m.Request.Kind,Index=m.Request.Index,Name=m.Request.Name,Property=op,Status=m.Status,Expected=brief(expected),Actual=brief(actual),Part=m.Part,Request=m.Request,Args=args,Check=check,Prepare=prepare}

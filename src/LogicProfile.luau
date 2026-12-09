@@ -6,7 +6,9 @@ return function(D)
     E.Profile = PROFILE
     -- Native Create names confirmed on place version 3695 by geometry trace.
     local geometry={
-        Part={Name="Part",Shape="Block"},
+        -- Native staged Part size observed in 3695 checkpoint records and live
+        -- restored replica, before the separate Move/size phase.
+        Part={Name="Part",Shape="Block",InitialSize={1,1,1}},
         SpawnLocation={Name="Spawn",Shape="Block"},
         WedgePart={Name="Wedge"},
         TrussPart={Name="Truss",TrussStyle="AlternatingSupports"},

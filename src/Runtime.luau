@@ -1,5 +1,5 @@
--- zero JJS Builder 0.1.10; standalone, no upstream AutoBuilder code or UI library.
-local PROFILE={PlaceId=9391468976,PlaceVersion=3695,Timeout=8,RetryCount=2}
+-- zero JJS Builder 0.1.11; standalone, no upstream AutoBuilder code or UI library.
+local PROFILE={PlaceId=9391468976,PlaceVersion=3695,Timeout=8,RetryCount=2,RecoveryPositionEpsilon=0.001}
 local MODES={Normal={Delay=0.08,Window=1,Batch=1},Rapid={Delay=0.04,Window=2,Batch=16},Batch={Delay=0.03,Window=4,Batch=48}}
 assert(game.PlaceId==PROFILE.PlaceId,"zero: открой Jujutsu Shenanigans")
 assert(game.PlaceVersion==PROFILE.PlaceVersion,"zero: версия игры отличается от проверенного профиля 3695")
@@ -61,7 +61,7 @@ local function widget(parent,class,text,x,y,w,h)
     v.Text,v.TextWrapped,v.Parent=text,true,parent
     return v
 end
-local title=widget(panel,"TextButton","zero | JJS Builder 0.1.10",14,10,406,34)
+local title=widget(panel,"TextButton","zero | JJS Builder 0.1.11",14,10,406,34)
 title.BackgroundTransparency=1
 local minimizeButton=widget(panel,"TextButton","—",436,10,36,34)
 local closeButton=widget(panel,"TextButton","×",478,10,36,34)
@@ -323,6 +323,21 @@ local Reconcile=makeReconcile({
     position=function(v)local p=v.Position;return {p.X,p.Y,p.Z}end,
     yield=function()task.wait()end,
     near=function(p,pose)return(p.Position-pose.Position).Magnitude<0.025 end,
+    exactNear=function(p,pose)return(p.Position-pose.Position).Magnitude<=PROFILE.RecoveryPositionEpsilon end,
+    initialGeometry=function(r)
+        if r.Kind~="geometry"then return end
+        local spec=Logic.GeometrySpec(r.Record)
+        if spec and spec.InitialSize then return CFrame.new(r.CFrame.Position),spec.InitialSize end
+    end,
+    recoveryEquivalent=function(a,b)
+        if not(a.Parent and b.Parent and a.ClassName==b.ClassName and a.Name==b.Name and(a.Position-b.Position).Magnitude<=PROFILE.RecoveryPositionEpsilon and poseMatches(a,b.CFrame,{b.Size.X,b.Size.Y,b.Size.Z}))then return false end
+        if(a.Size-b.Size).Magnitude>PROFILE.RecoveryPositionEpsilon then return false end
+        if #a:GetChildren()>0 or #b:GetChildren()>0 then return false end
+        for _,k in ipairs({"Color","Material","Transparency","Reflectance","CanCollide","CanTouch","CanQuery","CastShadow","Anchored","Massless","CollisionGroup"})do if a[k]~=b[k]then return false end end
+        if a:IsDescendantOf(destructRoot)~=b:IsDescendantOf(destructRoot)then return false end
+        local aa,bb=a:GetAttributes(),b:GetAttributes();aa.ZeroJJSBuildSlot=nil;bb.ZeroJJSBuildSlot=nil
+        return Logic.Equal(aa,bb)
+    end,
     poseMatches=poseMatches,geometryMatches=geometryMatches,logicMatches=logicMatches,
     geometryRead=function(p,key)
         if key=="GeometryKind"then return{ClassName=p.ClassName,Shape=(p:IsA("Part")or p:IsA("SpawnLocation"))and p.Shape.Name or nil,TrussStyle=p:IsA("TrussPart")and p.Style.Name or nil}end
@@ -341,6 +356,7 @@ local function acquire(requests)
         local found=assert(state.acquireMatches[r.Key],"Missing reconciliation slot "..r.Key)
         if found.Status=="Matched"then
             assert(live(found.Part),"Existing block disappeared: "..r.Key)
+            if state.recoverySnapshots then assert(state.recoverySame(found.Part,state.recoverySnapshots[r.Key]),"Восстанавливаемый блок изменился: "..r.Key)end
             result[i]=found.Part
             state.reusedParts[found.Part]=true;state.currentBuildParts[found.Part]=true
             if not state.settingsOnly then Journal.Bind(found.Part,r,false)end
@@ -551,15 +567,19 @@ local function run(label,fn,isBuild)
     state.busy,state.cancel,state.paused=true,false,false
     state.pauseRequested=false
     Journal.Deactivate();state.acquireMatches=nil;state.settingsOnly=false;state.reusedParts={}
+    state.recoverySnapshots=nil;state.recoverySame=nil
     state.job={Format="ZeroJJSReportV1",Operation=label,PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,StartedAt=os.time(),PausedSeconds=0,Commands=0,Retries=0,AdaptiveDelay=config.Delay,Success=false,OwnedAtStart=#state.created}
-    state.job.AppVersion="0.1.10";Memory.Sample(true)
+    state.job.AppVersion="0.1.11";Memory.Sample(true)
     local started=os.clock()
     task.spawn(function()
         local ok,result=pcall(fn)
         if ok then
             state.job.Success=not(type(result)=="table"and result.Success==false);state.job.Result=result
             state.job.Incomplete=type(result)=="table"and(result.DeferredParts or 0)>0 or nil
-            if type(result)=="table"and result.ContinuationOffered then
+            if type(result)=="table"and result.RecoveryReview then
+                local s=result.Summary
+                log((result.RecoveryChanged and"Карта изменилась; проверь новый результат. "or"").."После краша: найдено "..s.Matched..", отсутствует "..s.Missing..", спорных "..(s.Ambiguous+s.Unresolved)..". "..(s.CanRecover and"Нажми «Достроить отсутствующее» для восстановления."or"Ничего не изменено. Проверь спорные блоки в Compare."))
+            elseif type(result)=="table"and result.ContinuationOffered then
                 log("Продолжение остановлено: "..#result.Offered.." неподтверждённых Create. Нажми «Продолжить без "..#result.Offered.." спорных», чтобы отложить их и достроить остальное. Эти блоки не будут повторно созданы.")
             elseif type(result)=="table"and result.Saved then
                 local note=""
@@ -595,13 +615,14 @@ local function run(label,fn,isBuild)
         if not saved then warn("zero: report write failed: "..tostring(err))end
         details.Text="Команд: "..state.job.Commands.." | повторов: "..state.job.Retries.." | "..string.format("%.1f",state.job.Duration).." с | "..file
         state.busy,state.paused=false,false
+        state.recoverySnapshots=nil;state.recoverySame=nil
         state.pauseRequested=false
         if state.onPauseReset then state.onPauseReset()end
         checkpoint(true)
     end)
 end
 local build=bodies.Build
-local filename=widget(build,"TextBox","zero_jjs_recovered.autov2",0,0,502,36);filename.ClearTextOnFocus=false
+local filename=widget(build,"TextBox",old and type(old.sourceFile)=="string"and old.sourceFile or"zero_jjs_recovered.autov2",0,0,502,36);filename.ClearTextOnFocus=false
 local loadButton=widget(build,"TextButton","Load File",0,44,246,36)
 local listButton=widget(build,"TextButton","List Files",256,44,246,36)
 local modeButton=widget(build,"TextButton","Build Mode: Batch",0,88,502,36)
@@ -613,7 +634,7 @@ state.onPauseReady=function()pauseButton.Text="Продолжить (Build Mode 
 state.onPauseReset=function()pauseButton.Text="Pause / Resume"end
 local stopButton=widget(build,"TextButton","Stop",171,244,160,40)
 local destroyButton=widget(build,"TextButton","Destroy created",342,244,160,40)
-local hideButton=widget(build,"TextButton","Скрыть предпросмотр",0,294,502,36)
+local hideButton=widget(build,"TextButton","Скрыть предпросмотр",0,294,246,36)
 local resumeButton=widget(build,"TextButton","Resume / продолжить",0,338,246,30)
 local settingsOnlyButton=widget(build,"TextButton","Only settings",256,338,246,30)
 local stealer=bodies.Stealer
@@ -696,6 +717,8 @@ end
 local function auditPlacement()
     local ok,cp=pcall(Journal.Read,state.sourceRaw)
     if ok then return cf(cp.Transform),{Token=cp.Token,Records=cp.Records,SkipUnsupportedParts=cp.SkipUnsupportedParts==true}end
+    local recoveryOK,origin=pcall(Journal.ReadForRecovery,state.sourceRaw)
+    if recoveryOK then return cf(origin.Transform),{RecoveryCheckpoint=origin,Token=origin.Token,Records=origin.Records,SpawnHints=origin.RecoveryPending,SkipUnsupportedParts=origin.SkipUnsupportedParts==true,CheckAllOccupancy=true,AllowMissingRecorded=true,StrictPosition=true}end
     return state.previewShift or transform(),{}
 end
 local function auditScan(shift,options)
@@ -772,6 +795,7 @@ local function loadCurrent(requestedPath)
     local data=Http:JSONDecode(raw);local plan=planFor(data)
     state.data,state.sourceRaw,state.sourceFile=data,raw,path;filename.Text=path
     state.resumeOffer=nil;resumeButton.Text="Resume / продолжить"
+    if state.invalidateRecovery then state.invalidateRecovery()end
     state.auditScan=nil;state.auditSelected={};auditRender()
     if data.ZeroNormalized then config.OriginalPosition=false;originalPosition.Text="[ ] Original Position"end
     preview()
@@ -795,7 +819,7 @@ local function saveCurrent(selected,requestedName)
     gate()
     local partialOK,partialPlan=pcall(function()local _,plan=Transfer.Validate(data,{SkipUnsupportedParts=true,MaxObjects=config.MaxObjects});return plan end)
     gate()
-    data.ExporterVersion="0.1.10"
+    data.ExporterVersion="0.1.11"
     data.RestoreValidation={Pass=restorable,Error=not restorable and tostring(restoreError)or nil}
     data.PartialRestoreValidation={Pass=partialOK,Skipped=partialOK and partialPlan.Skipped or nil,Error=not partialOK and tostring(partialPlan)or nil}
     local name=(requestedName or saveName.Text):match("^%s*(.-)%s*$")
@@ -922,6 +946,53 @@ connect(UIS.InputEnded,function(input)if drag and input.UserInputType==drag.Type
 local SelectionUI=makeSelectionUI({state=state,body=bodies.Select,widget=widget,connect=connect,idle=idle,run=run,gate=gate,player=player,log=log,progress=progress,candidates=candidates,live=live,apply=apply,logicMatches=logicMatches,poseMatches=poseMatches,color=color,components=components,decode=function(v)return Http:JSONDecode(v)end,encode=function(v)return Http:JSONEncode(v)end,write=writefile,save=saveCurrent,logicRoot=logicRoot,destructRoot=destructRoot},Logic)
 local priorRelease=state.releaseCaches
 state.releaseCaches=function()priorRelease();SelectionUI.Release()end
+do
+    local recoveryButton=widget(build,"TextButton","После краша: анализ",256,294,246,36)
+    local ready=false
+    local function snapshot(p)
+        return{CFrame=p.CFrame,Size=p.Size,ClassName=p.ClassName,Name=p.Name,Shape=(p:IsA("Part")or p:IsA("SpawnLocation"))and p.Shape.Name or nil,Style=p:IsA("TrussPart")and p.Style.Name or nil}
+    end
+    local function same(p,s)
+        if not(s and live(p)and p.CFrame==s.CFrame and p.Size==s.Size and p.ClassName==s.ClassName and p.Name==s.Name)then return false end
+        if s.Shape and p.Shape.Name~=s.Shape then return false end
+        if s.Style and p.Style.Name~=s.Style then return false end
+        return true
+    end
+    local recovery=makeCrashRecovery({
+        gate=gate,yield=function()task.wait()end,streaming=function()return workspace.StreamingEnabled end,jobId=function()return game.JobId end,
+        validateWorld=function()
+            local current=workspace:FindFirstChild("Map");local core=current and current:FindFirstChild("Core");local destruct=current and current:FindFirstChild("Destructible")
+            assert(current==map and core and core:FindFirstChild("Buildable")==coreRoot and destruct and destruct:FindFirstChild("Buildable")==destructRoot and workspace:FindFirstChild("Logic")==logicRoot,"Контейнеры карты заменены: перезапусти скрипт после завершения загрузки карты")
+        end,
+        source=function()return state.sourceRaw,state.data,state.sourceFile end,readCheckpoint=Journal.ReadForRecovery,candidates=candidates,snapshot=snapshot,same=same,
+        requests=function(data,cp)
+            local plan=planFor(data,cp.SkipUnsupportedParts==true)
+            return Reconcile.Requests(data,cf(cp.Transform),cp.CopyLogicBlocks,false,plan.Geometry,plan.LogicBundle)
+        end,
+        begin=function(fresh,seeds)
+            previewClear();auditClear()
+            Journal.BeginRecovery(fresh.Raw,fresh.File,cf(fresh.Checkpoint.Transform),fresh.Checkpoint.CopyLogicBlocks,fresh.Checkpoint.SkipUnsupportedParts,seeds,fresh.Checkpoint)
+            state.acquireMatches=fresh.Matches;state.recoverySnapshots=fresh.Snapshots;state.recoverySame=same
+            state.job.RecoverySummary=fresh.Summary
+        end,
+        build=function(fresh)
+            return Transfer.Build(fresh.Data,cf(fresh.Checkpoint.Transform),fresh.Checkpoint.CopyLogicBlocks,{Resume=true,SkipUnsupportedParts=fresh.Checkpoint.SkipUnsupportedParts==true,MaxObjects=config.MaxObjects})
+        end,
+    },Reconcile)
+    state.invalidateRecovery=function()recovery.Clear();ready=false;recoveryButton.Text="После краша: анализ"end
+    local release=state.releaseCaches
+    state.releaseCaches=function()release();state.invalidateRecovery()end
+    connect(recoveryButton.MouseButton1Click,function()
+        run("Восстановление после краша",function()
+            local result
+            if ready then result=recovery.Apply()
+            else state.releaseCaches();result=recovery.Analyze()end
+            ready=result.RecoveryReview and result.Summary.CanRecover or false
+            recoveryButton.Text=ready and"Достроить отсутствующее"or"После краша: анализ"
+            return result
+        end,true)
+    end)
+end
 do
     local photo=bodies.Photo
     local hint=widget(photo,"TextLabel","Фото обрабатывается локальной программой на ПК.\n1. Запусти node photo/server.cjs.\n2. Открой http://127.0.0.1:8765.\n3. Выбери фото → создай → скачай .autov2.\n4. Перенеси файл в Potassium/workspace.",0,0,502,140);hint.BackgroundTransparency=1

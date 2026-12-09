@@ -1,5 +1,5 @@
 {
-  "Version": "0.1.10",
+  "Version": "0.1.11",
   "Success": true,
   "Geometry": 65,
   "LogicBlocks": 10,
@@ -24,7 +24,7 @@
   "Compilation": "Fengari 0.1.4 / Lua 5.3",
   "Environment": "Modeled server; not Roblox",
   "TargetExecutionVerified": false,
-  "ScriptSHA256": "8beb31b8328d6c1385d910be13901d503d5b5b0c78ebd22bd167401394c89194",
+  "ScriptSHA256": "c2030d9a24414f2a77b8c94eaa9efad65aa148525e9a9bec00cd35816aff96c9",
   "CaptureUnusualDMGPreserved": true,
   "NonfiniteNumbersTaggedJSON": true,
   "UnsupportedRestoreRejectedBeforeCreate": true,
@@ -181,5 +181,40 @@
     "NativeClassifierRanDuringSubsequentBuild": true,
     "NativePauseToggleVerified": false,
     "FullRecoveryBuildVerified": false
+  },
+  "CrashRecovery": {
+    "StrictSameServerResumePreserved": true,
+    "SeparateReadOnlyCrossServerCheckpointRead": true,
+    "ExactSourceAndGameBuildGuard": true,
+    "OldCheckpointCannotActivate": true,
+    "MissingTagsSupported": true,
+    "ConfirmedStagePoseHints": true,
+    "MeasuredPartInitialSize": [
+      1,
+      1,
+      1
+    ],
+    "LateOldPendingPartRecognized": true,
+    "PositionEpsilon": 0.001,
+    "EquivalentGeometryOneToOne": true,
+    "SurplusAndNonEquivalentDuplicatesBlocked": true,
+    "UnknownObstructionsPreserved": true,
+    "SecondClickAndFreshWorldCheck": true,
+    "CompactReviewState": true,
+    "SeededCheckpointBeforeFirstCreate": true,
+    "OriginMetadataBackup": true,
+    "ReusedGeometryAndLogicNotOwned": true,
+    "RealTransferModelCreatesOnlyMissing": true,
+    "ExactIDsAndChannelsPreserved": true,
+    "NativeReadOnlyAnalysis": {
+      "Matched": 13205,
+      "Missing": 36970,
+      "Ambiguous": 0,
+      "Unresolved": 0,
+      "EquivalentGeometry": 5714,
+      "WorldCommands": 0
+    },
+    "TargetFullRecoveryBuildVerified": false,
+    "UIRuntimeLaunchVerified": true
   }
 }

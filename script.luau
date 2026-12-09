@@ -1,4 +1,4 @@
--- zero JJS Builder 0.1.10 | generated from src/ | JJS place 9391468976/3695
+-- zero JJS Builder 0.1.11 | generated from src/ | JJS place 9391468976/3695
 local makeLogicProfile=(function()
 -- zero physical-logic engine 0.1.0; contracts from JJS place 9391468976/3695.
 -- Dependency injection keeps the importer testable without executing the game.
@@ -8,7 +8,9 @@ return function(D)
     E.Profile = PROFILE
     -- Native Create names confirmed on place version 3695 by geometry trace.
     local geometry={
-        Part={Name="Part",Shape="Block"},
+        -- Native staged Part size observed in 3695 checkpoint records and live
+        -- restored replica, before the separate Move/size phase.
+        Part={Name="Part",Shape="Block",InitialSize={1,1,1}},
         SpawnLocation={Name="Spawn",Shape="Block"},
         WedgePart={Name="Wedge"},
         TrussPart={Name="Truss",TrussStyle="AlternatingSupports"},
@@ -323,12 +325,16 @@ return function(D)
         table.sort(found,function(a,b)return a.Sequence>b.Sequence end)
         return found,damaged
     end
-    function C.Read(raw)
+    local function read(raw,recovery)
         local candidates,damaged=readSlots()
         assert(#candidates>0,"Контрольной точки нет. Для старой постройки используй Compare или Only settings.")
         local cp=candidates[1]
         assert(cp.PlaceId==D.placeId and cp.PlaceVersion==D.placeVersion,"Другая версия игры в контрольной точке")
-        assert(cp.JobId==D.jobId,"Контрольная точка другого сервера. Вернись в тот же сервер или начни новую постройку.")
+        if recovery then
+            assert(type(cp.JobId)=="string"and cp.JobId~=D.jobId,"Сервер не изменился: используй обычный Resume")
+        else
+            assert(cp.JobId==D.jobId,"Контрольная точка другого сервера. Используй «После краша: анализ» для сопоставления уже построенного.")
+        end
         assert(type(cp.SourceShadow)=="string"and cp.SourceShadow:match("^zero_jjs_resume_source_%w+%.autov2$"),"Invalid source snapshot path")
         assert(D.read(cp.SourceShadow)==raw,"Загружен другой файл: исходные байты не совпадают с контрольной точкой")
         assert(type(cp.Token)=="string"and type(cp.Transform)=="table"and #cp.Transform==12,"Invalid checkpoint")
@@ -338,12 +344,47 @@ return function(D)
             for key,r in pairs(outstanding)do if not cp.Records[key]then r.Pending=true;cp.Records[key]=r end end
         else cp.IncompleteMetadata=true end
         if damaged then cp.IncompleteMetadata=true end
+        if recovery then
+            -- Requests sent to an old JobId cannot be in flight in this server.
+            -- Keep only observed confirmed poses as hints; never activate old cp.
+            local confirmed,oldPending={},{ };local ignored=0
+            for key,r in pairs(cp.Records)do if r.Pending then ignored=ignored+1;oldPending[key]=r else confirmed[key]=r end end
+            cp.Records=confirmed;cp.RecoveryPending=oldPending;cp.RecoveryOnly=true;cp.RecoveryJobId=D.jobId;cp.IgnoredOldPending=ignored
+        end
         return cp
     end
+    function C.Read(raw)return read(raw,false)end
+    function C.ReadForRecovery(raw)return read(raw,true)end
     function C.Activate(cp)
+        assert(not cp.RecoveryOnly and cp.JobId==D.jobId,"Old-server checkpoint cannot be activated")
         current=cp;refs={};pending={}
         for key,r in pairs(cp.Records)do if r.Pending then pending[key]=r end end
         return cp
+    end
+    function C.BeginRecovery(raw,source,shift,copyLogic,skipUnsupportedParts,seeds,origin)
+        assert(origin and origin.RecoveryOnly and origin.JobId~=D.jobId and origin.RecoveryJobId==D.jobId,"Invalid recovery origin")
+        readSlots()
+        local token=D.token():gsub("%W","")
+        local prepared,preparedRefs={},{}
+        for _,entry in ipairs(seeds)do
+            local p,r=entry.Part,entry.Request
+            assert(D.live(p),"Recovery block disappeared: "..r.Key)
+            local pose,size=D.pose(p)
+            prepared[r.Key]={Kind=r.Kind,Index=r.SourceIndex or r.Index,Name=r.Name,ClassName=r.ClassName,CFrame=pose,Size=size,Created=false,Recovered=true}
+            preparedRefs[r.Key]=p
+        end
+        local shadow="zero_jjs_resume_source_"..token..".autov2"
+        local backup="zero_jjs_recovery_origin_"..token..".json"
+        D.write(backup,D.encode(origin))
+        D.write(shadow,raw);assert(D.read(shadow)==raw,"Recovery source readback failed")
+        local pendingFile="zero_jjs_pending_"..token..".json"
+        D.write(pendingFile,D.encode({}))
+        current={Format="ZeroJJSCheckpointV1",Token=token,SourceFile=source,SourceShadow=shadow,PendingFile=pendingFile,Transform=D.components(shift),CopyLogicBlocks=copyLogic,SkipUnsupportedParts=skipUnsupportedParts==true,PlaceId=D.placeId,PlaceVersion=D.placeVersion,JobId=D.jobId,Records=prepared,Sequence=sequence,RecoveryOriginFile=backup,RecoveredFromOtherServer=true}
+        refs,pending=preparedRefs,{}
+        -- Persist every reused binding before any new Create or client-side tag.
+        C.Save()
+        for key,p in pairs(refs)do pcall(D.tag,p,current.Token.."|"..key)end
+        return current
     end
     function C.Begin(raw,source,shift,copyLogic,skipUnsupportedParts)
         readSlots()
@@ -416,7 +457,7 @@ return function(D,Logic)
     function R.Match(requests,candidates,options)
         options=options or{}
         local matches,uses={},{}
-        local grid,tags={},{}
+        local grid,tags,spatial={},{},{}
         local function prefix(kind,class,name)return kind..":"..class..":"..(kind=="logic"and name or"")..":"end
         local function cell(v)return math.floor(v/0.1)end
         if D.position then
@@ -424,6 +465,10 @@ return function(D,Logic)
                 local v=D.position(c.Part)
                 local key=prefix(c.Kind,c.ClassName,c.Name)..cell(v[1])..":"..cell(v[2])..":"..cell(v[3])
                 grid[key]=grid[key]or{};grid[key][#grid[key]+1]=c
+                if options.CheckAllOccupancy then
+                    local skey=cell(v[1])..":"..cell(v[2])..":"..cell(v[3])
+                    spatial[skey]=spatial[skey]or{};spatial[skey][#spatial[skey]+1]=c
+                end
                 if c.Tag then tags[c.Tag]=tags[c.Tag]or{};tags[c.Tag][#tags[c.Tag]+1]=c end
             end
         end
@@ -435,7 +480,8 @@ return function(D,Logic)
                 local v=D.position(pose);local x,y,z=cell(v[1]),cell(v[2]),cell(v[3])
                 local root=prefix(r.Kind,r.ClassName,r.Name)
                 for a=-1,1 do for b=-1,1 do for c=-1,1 do
-                    for _,candidate in ipairs(grid[root..(x+a)..":"..(y+b)..":"..(z+c)]or{})do add(candidate)end
+                    local key=(x+a)..":"..(y+b)..":"..(z+c)
+                    for _,candidate in ipairs((options.CheckAllOccupancy and spatial[key]or grid[root..key])or{})do add(candidate)end
                 end end end
             end
             around(r.CFrame)
@@ -445,23 +491,29 @@ return function(D,Logic)
         end
         for i,r in ipairs(requests)do
             D.gate()
-            local exact,tagged,occupied={},{},false
+            local exact,tagged,occupied,occupiedParts={},{},false,{}
             local hint=options.Records and options.Records[r.Key]
+            local pendingHint=options.SpawnHints and options.SpawnHints[r.Key]
+            local initialPose,initialSize
+            if pendingHint and pendingHint.Kind==r.Kind and pendingHint.ClassName==r.ClassName and D.initialGeometry then initialPose,initialSize=D.initialGeometry(r)end
+            local function positionFits(part,pose)return not options.StrictPosition or D.exactNear(part,pose)end
             for _,c in ipairs(nearby(r,hint))do
+                if options.CheckAllOccupancy and(options.StrictPosition and D.exactNear(c.Part,r.CFrame)or not options.StrictPosition and D.near(c.Part,r.CFrame))then occupied=true;occupiedParts[#occupiedParts+1]=c.Part end
                 if compatible(c,r)then
                     local mine=options.Token and c.Tag==options.Token.."|"..r.Key
                     if mine then tagged[#tagged+1]=c end
                     local foreign=options.Token and c.Tag and not mine
-                    if D.near(c.Part,r.CFrame)then occupied=true end
-                    if not foreign and(D.poseMatches(c.Part,r.CFrame,r.Size)or(hint and D.poseMatches(c.Part,D.cf(hint.CFrame),hint.Size)))then exact[#exact+1]=c end
+                    if(options.StrictPosition and D.exactNear(c.Part,r.CFrame)or not options.StrictPosition and D.near(c.Part,r.CFrame))then occupied=true end
+                    local hintPose=hint and D.cf(hint.CFrame)
+                    if not foreign and((positionFits(c.Part,r.CFrame)and D.poseMatches(c.Part,r.CFrame,r.Size))or(hint and positionFits(c.Part,hintPose)and D.poseMatches(c.Part,hintPose,hint.Size))or(initialPose and positionFits(c.Part,initialPose)and D.poseMatches(c.Part,initialPose,initialSize)))then exact[#exact+1]=c end
                 end
             end
             local found=#tagged>0 and tagged or exact
             local status
-            if #found==0 then status=(hint or occupied)and"Unresolved"or"Missing"
+            if #found==0 then status=((hint and not options.AllowMissingRecorded)or occupied)and"Unresolved"or"Missing"
             elseif #found==1 then status="Matched"
             else status="Ambiguous"end
-            local entry={Key=r.Key,Request=r,Status=status,Candidates=found,Part=#found==1 and found[1].Part or nil}
+            local entry={Key=r.Key,Request=r,Status=status,Candidates=found,Part=#found==1 and found[1].Part or nil,OccupiedParts=options.CheckAllOccupancy and occupiedParts or nil}
             matches[r.Key]=entry
             for _,c in ipairs(found)do uses[c.Part]=(uses[c.Part]or 0)+1 end
             if D.yield and i%25==0 then D.yield()end
@@ -469,6 +521,72 @@ return function(D,Logic)
         -- Reject many-to-one assignment, even when each individual search had one hit.
         for _,m in pairs(matches)do
             if m.Part and uses[m.Part]>1 then m.Status="Ambiguous";m.Part=nil end
+        end
+        return matches
+    end
+    function R.RecoverMatch(requests,candidates,checkpoint)
+        assert(checkpoint.RecoveryOnly and checkpoint.JobId~=checkpoint.RecoveryJobId,"Cross-server recovery requires a checked old checkpoint")
+        assert(D.exactNear,"Recovery position validator missing")
+        local matches=R.Match(requests,candidates,{Token=checkpoint.Token,Records=checkpoint.Records,SpawnHints=checkpoint.RecoveryPending,CheckAllOccupancy=true,AllowMissingRecorded=true,StrictPosition=true})
+        for _,r in ipairs(requests)do
+            local m=matches[r.Key]
+            if m.Status=="Matched"and r.Kind=="geometry"and D.geometryMatches and not D.geometryMatches(m.Part,r.Record)then
+                m.Status="Unresolved";m.Part=nil;m.Reason="Class/Shape/Style differs"
+            end
+        end
+        -- Symmetric staged geometry can be assigned one-to-one if every edge
+        -- is valid and the physical candidates are observably interchangeable.
+        -- Surplus duplicates and non-equivalent objects stay ambiguous.
+        if D.recoveryEquivalent and D.geometryMatches then
+            local byPart,eligible={},{}
+            for _,r in ipairs(requests)do
+                local m=matches[r.Key]
+                if r.Kind=="geometry"and(m.Status=="Matched"or m.Status=="Ambiguous")and #m.Candidates>0 then
+                    eligible[r.Key]=true
+                    for _,c in ipairs(m.Candidates)do byPart[c.Part]=byPart[c.Part]or{};byPart[c.Part][#byPart[c.Part]+1]=r.Key end
+                end
+            end
+            local visited={}
+            for _,r in ipairs(requests)do if eligible[r.Key]and not visited[r.Key]then
+                local keys,parts,partSet={r.Key},{},{}
+                visited[r.Key]=true;local cursor=1
+                while cursor<=#keys do
+                    local key=keys[cursor];cursor=cursor+1
+                    for _,c in ipairs(matches[key].Candidates)do if not partSet[c.Part]then
+                        partSet[c.Part]=true;parts[#parts+1]=c.Part
+                        for _,other in ipairs(byPart[c.Part]or{})do if not visited[other]then visited[other]=true;keys[#keys+1]=other end end
+                    end end
+                    if D.yield and cursor%100==0 then D.yield()end
+                end
+                local interchangeable=#keys>1 and #keys<=128 and #parts<=#keys
+                if interchangeable then
+                    for _,key in ipairs(keys)do
+                        local m=matches[key]
+                        if #m.Candidates~=#parts then interchangeable=false;break end
+                        for _,c in ipairs(m.Candidates)do if not D.geometryMatches(c.Part,m.Request.Record)or not D.recoveryEquivalent(parts[1],c.Part)then interchangeable=false;break end end
+                        if not interchangeable then break end
+                    end
+                end
+                if interchangeable then
+                    table.sort(keys,function(a,b)return matches[a].Request.Index<matches[b].Request.Index end)
+                    for i,key in ipairs(keys)do
+                        local m=matches[key];m.Part=parts[i];m.Status=m.Part and"Matched"or"Missing";m.EquivalentGeometryGroup=true
+                    end
+                end
+            end end
+        end
+        local claimed={}
+        for key,m in pairs(matches)do if m.Status=="Matched"then claimed[m.Part]=key end end
+        for _,r in ipairs(requests)do
+            local m=matches[r.Key]
+            if m.Status=="Unresolved"and not m.Reason and #m.Candidates==0 then
+                local occupied=m.OccupiedParts or{}
+                local consumed=#occupied>0
+                for _,p in ipairs(occupied)do if not claimed[p]then consumed=false;break end end
+                if consumed then
+                    m.Status="Missing";m.Part=nil;m.ConsumedOccupancy=true
+                end
+            end
         end
         return matches
     end
@@ -498,7 +616,7 @@ return function(D,Logic)
     function R.Scan(data,shift,copyLogic,candidates,options)
         options=options or{}
         local requests=R.Requests(data,shift,copyLogic,options.OnlyLogic,options.Geometry,options.LogicBundle)
-        local matches=R.Match(requests,candidates,options)
+        local matches=options.RecoveryCheckpoint and R.RecoverMatch(requests,candidates,options.RecoveryCheckpoint)or R.Match(requests,candidates,options)
         local scan={Matches=matches,Rows={},Counts={Matched=0,Missing=0,Ambiguous=0,Unresolved=0,Differences=0},Shift=shift,Skipped=options.Skipped or{}}
         local function row(m,op,expected,actual,args,check,prepare)
             scan.Rows[#scan.Rows+1]={Id=m.Key.."/"..op,Key=m.Key,Kind=m.Request.Kind,Index=m.Request.Index,Name=m.Request.Name,Property=op,Status=m.Status,Expected=brief(expected),Actual=brief(actual),Part=m.Part,Request=m.Request,Args=args,Check=check,Prepare=prepare}
@@ -1295,8 +1413,80 @@ return function(D,Logic)
 end
 
 end)()
--- zero JJS Builder 0.1.10; standalone, no upstream AutoBuilder code or UI library.
-local PROFILE={PlaceId=9391468976,PlaceVersion=3695,Timeout=8,RetryCount=2}
+local makeCrashRecovery=(function()
+-- Two-step recovery in a new JobId. Analysis is read-only; source bytes stay exact.
+return function(D,R)
+    local C={};local offer
+    local function inspect()
+        D.gate();assert(not D.streaming(),"После краша требуется полная реплика: StreamingEnabled включён")
+        if D.validateWorld then D.validateWorld()end
+        local raw,data,file=D.source();assert(raw and data,"Сначала Load File исходной полной постройки")
+        local cp=D.readCheckpoint(raw)
+        assert(cp.RecoveryOnly and cp.RecoveryJobId==D.jobId(),"Recovery server changed")
+        local requests=D.requests(data,cp)
+        local matched=R.RecoverMatch(requests,D.candidates(),cp)
+        local summary={Matched=0,Missing=0,Ambiguous=0,Unresolved=0,IgnoredOldPending=cp.IgnoredOldPending or 0,EquivalentGeometry=0,Blocked={}}
+        local snapshots={}
+        for i,r in ipairs(requests)do
+            D.gate();local m=matched[r.Key];summary[m.Status]=summary[m.Status]+1
+            if m.EquivalentGeometryGroup then summary.EquivalentGeometry=summary.EquivalentGeometry+1 end
+            if m.Status=="Matched"then snapshots[r.Key]=D.snapshot(m.Part)
+            elseif m.Status~="Missing"then summary.Blocked[#summary.Blocked+1]={Key=r.Key,Name=r.Name,Status=m.Status,Reason=m.Reason}end
+            if i%100==0 and D.yield then D.yield()end
+        end
+        summary.CanRecover=#summary.Blocked==0
+        return{Raw=raw,Data=data,File=file,Checkpoint=cp,JobId=D.jobId(),Requests=requests,Matches=matched,Snapshots=snapshots,Summary=summary}
+    end
+    local function review(plan)
+        -- Do not retain two full 50k-slot request/candidate graphs while the
+        -- user reviews counts; only existing identities and poses are needed.
+        local matched={};for key,m in pairs(plan.Matches)do if m.Part then matched[key]=m.Part end end
+        return{Raw=plan.Raw,JobId=plan.JobId,Checkpoint={Token=plan.Checkpoint.Token,Sequence=plan.Checkpoint.Sequence},Matched=matched,Snapshots=plan.Snapshots,Summary=plan.Summary}
+    end
+    function C.Clear()offer=nil end
+    function C.Analyze()
+        offer=nil;offer=review(inspect())
+        return{Success=offer.Summary.CanRecover,RecoveryReview=true,Summary=offer.Summary,Created=0,Deleted=0}
+    end
+    function C.Apply()
+        local approved=assert(offer,"Сначала «После краша: анализ»")
+        assert(approved.Summary.CanRecover,"Есть неоднозначные блоки: используй Compare")
+        local fresh=inspect()
+        local changed=fresh.Raw~=approved.Raw or fresh.JobId~=approved.JobId or fresh.Checkpoint.Token~=approved.Checkpoint.Token or fresh.Checkpoint.Sequence~=approved.Checkpoint.Sequence
+        if not changed then
+            for _,r in ipairs(fresh.Requests)do
+                local oldPart,b=approved.Matched[r.Key],fresh.Matches[r.Key]
+                local oldStatus=oldPart and"Matched"or"Missing"
+                if oldStatus~=b.Status or oldPart~=b.Part or(b.Part and not D.same(b.Part,approved.Snapshots[r.Key]))then changed=true;break end
+            end
+        end
+        if changed or not fresh.Summary.CanRecover then
+            offer=review(fresh)
+            return{Success=false,RecoveryReview=true,RecoveryChanged=true,Summary=fresh.Summary,Created=0,Deleted=0}
+        end
+        local seeds={}
+        for _,r in ipairs(fresh.Requests)do
+            local m=fresh.Matches[r.Key]
+            if m.Part then
+                assert(D.same(m.Part,fresh.Snapshots[r.Key]),"Блок изменился до восстановления: "..r.Key)
+                seeds[#seeds+1]={Request=r,Part=m.Part}
+            end
+        end
+        D.begin(fresh,seeds)
+        for key,snapshot in pairs(fresh.Snapshots)do assert(D.same(fresh.Matches[key].Part,snapshot),"Блок изменился при записи контрольной точки: "..key)end
+        offer=nil
+        local result=D.build(fresh)
+        result.RecoveredExisting=fresh.Summary.Matched
+        result.InitiallyMissing=fresh.Summary.Missing
+        result.CrossServerRecovery=true
+        return result
+    end
+    return C
+end
+
+end)()
+-- zero JJS Builder 0.1.11; standalone, no upstream AutoBuilder code or UI library.
+local PROFILE={PlaceId=9391468976,PlaceVersion=3695,Timeout=8,RetryCount=2,RecoveryPositionEpsilon=0.001}
 local MODES={Normal={Delay=0.08,Window=1,Batch=1},Rapid={Delay=0.04,Window=2,Batch=16},Batch={Delay=0.03,Window=4,Batch=48}}
 assert(game.PlaceId==PROFILE.PlaceId,"zero: открой Jujutsu Shenanigans")
 assert(game.PlaceVersion==PROFILE.PlaceVersion,"zero: версия игры отличается от проверенного профиля 3695")
@@ -1358,7 +1548,7 @@ local function widget(parent,class,text,x,y,w,h)
     v.Text,v.TextWrapped,v.Parent=text,true,parent
     return v
 end
-local title=widget(panel,"TextButton","zero | JJS Builder 0.1.10",14,10,406,34)
+local title=widget(panel,"TextButton","zero | JJS Builder 0.1.11",14,10,406,34)
 title.BackgroundTransparency=1
 local minimizeButton=widget(panel,"TextButton","—",436,10,36,34)
 local closeButton=widget(panel,"TextButton","×",478,10,36,34)
@@ -1620,6 +1810,21 @@ local Reconcile=makeReconcile({
     position=function(v)local p=v.Position;return {p.X,p.Y,p.Z}end,
     yield=function()task.wait()end,
     near=function(p,pose)return(p.Position-pose.Position).Magnitude<0.025 end,
+    exactNear=function(p,pose)return(p.Position-pose.Position).Magnitude<=PROFILE.RecoveryPositionEpsilon end,
+    initialGeometry=function(r)
+        if r.Kind~="geometry"then return end
+        local spec=Logic.GeometrySpec(r.Record)
+        if spec and spec.InitialSize then return CFrame.new(r.CFrame.Position),spec.InitialSize end
+    end,
+    recoveryEquivalent=function(a,b)
+        if not(a.Parent and b.Parent and a.ClassName==b.ClassName and a.Name==b.Name and(a.Position-b.Position).Magnitude<=PROFILE.RecoveryPositionEpsilon and poseMatches(a,b.CFrame,{b.Size.X,b.Size.Y,b.Size.Z}))then return false end
+        if(a.Size-b.Size).Magnitude>PROFILE.RecoveryPositionEpsilon then return false end
+        if #a:GetChildren()>0 or #b:GetChildren()>0 then return false end
+        for _,k in ipairs({"Color","Material","Transparency","Reflectance","CanCollide","CanTouch","CanQuery","CastShadow","Anchored","Massless","CollisionGroup"})do if a[k]~=b[k]then return false end end
+        if a:IsDescendantOf(destructRoot)~=b:IsDescendantOf(destructRoot)then return false end
+        local aa,bb=a:GetAttributes(),b:GetAttributes();aa.ZeroJJSBuildSlot=nil;bb.ZeroJJSBuildSlot=nil
+        return Logic.Equal(aa,bb)
+    end,
     poseMatches=poseMatches,geometryMatches=geometryMatches,logicMatches=logicMatches,
     geometryRead=function(p,key)
         if key=="GeometryKind"then return{ClassName=p.ClassName,Shape=(p:IsA("Part")or p:IsA("SpawnLocation"))and p.Shape.Name or nil,TrussStyle=p:IsA("TrussPart")and p.Style.Name or nil}end
@@ -1638,6 +1843,7 @@ local function acquire(requests)
         local found=assert(state.acquireMatches[r.Key],"Missing reconciliation slot "..r.Key)
         if found.Status=="Matched"then
             assert(live(found.Part),"Existing block disappeared: "..r.Key)
+            if state.recoverySnapshots then assert(state.recoverySame(found.Part,state.recoverySnapshots[r.Key]),"Восстанавливаемый блок изменился: "..r.Key)end
             result[i]=found.Part
             state.reusedParts[found.Part]=true;state.currentBuildParts[found.Part]=true
             if not state.settingsOnly then Journal.Bind(found.Part,r,false)end
@@ -1848,15 +2054,19 @@ local function run(label,fn,isBuild)
     state.busy,state.cancel,state.paused=true,false,false
     state.pauseRequested=false
     Journal.Deactivate();state.acquireMatches=nil;state.settingsOnly=false;state.reusedParts={}
+    state.recoverySnapshots=nil;state.recoverySame=nil
     state.job={Format="ZeroJJSReportV1",Operation=label,PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,StartedAt=os.time(),PausedSeconds=0,Commands=0,Retries=0,AdaptiveDelay=config.Delay,Success=false,OwnedAtStart=#state.created}
-    state.job.AppVersion="0.1.10";Memory.Sample(true)
+    state.job.AppVersion="0.1.11";Memory.Sample(true)
     local started=os.clock()
     task.spawn(function()
         local ok,result=pcall(fn)
         if ok then
             state.job.Success=not(type(result)=="table"and result.Success==false);state.job.Result=result
             state.job.Incomplete=type(result)=="table"and(result.DeferredParts or 0)>0 or nil
-            if type(result)=="table"and result.ContinuationOffered then
+            if type(result)=="table"and result.RecoveryReview then
+                local s=result.Summary
+                log((result.RecoveryChanged and"Карта изменилась; проверь новый результат. "or"").."После краша: найдено "..s.Matched..", отсутствует "..s.Missing..", спорных "..(s.Ambiguous+s.Unresolved)..". "..(s.CanRecover and"Нажми «Достроить отсутствующее» для восстановления."or"Ничего не изменено. Проверь спорные блоки в Compare."))
+            elseif type(result)=="table"and result.ContinuationOffered then
                 log("Продолжение остановлено: "..#result.Offered.." неподтверждённых Create. Нажми «Продолжить без "..#result.Offered.." спорных», чтобы отложить их и достроить остальное. Эти блоки не будут повторно созданы.")
             elseif type(result)=="table"and result.Saved then
                 local note=""
@@ -1892,13 +2102,14 @@ local function run(label,fn,isBuild)
         if not saved then warn("zero: report write failed: "..tostring(err))end
         details.Text="Команд: "..state.job.Commands.." | повторов: "..state.job.Retries.." | "..string.format("%.1f",state.job.Duration).." с | "..file
         state.busy,state.paused=false,false
+        state.recoverySnapshots=nil;state.recoverySame=nil
         state.pauseRequested=false
         if state.onPauseReset then state.onPauseReset()end
         checkpoint(true)
     end)
 end
 local build=bodies.Build
-local filename=widget(build,"TextBox","zero_jjs_recovered.autov2",0,0,502,36);filename.ClearTextOnFocus=false
+local filename=widget(build,"TextBox",old and type(old.sourceFile)=="string"and old.sourceFile or"zero_jjs_recovered.autov2",0,0,502,36);filename.ClearTextOnFocus=false
 local loadButton=widget(build,"TextButton","Load File",0,44,246,36)
 local listButton=widget(build,"TextButton","List Files",256,44,246,36)
 local modeButton=widget(build,"TextButton","Build Mode: Batch",0,88,502,36)
@@ -1910,7 +2121,7 @@ state.onPauseReady=function()pauseButton.Text="Продолжить (Build Mode 
 state.onPauseReset=function()pauseButton.Text="Pause / Resume"end
 local stopButton=widget(build,"TextButton","Stop",171,244,160,40)
 local destroyButton=widget(build,"TextButton","Destroy created",342,244,160,40)
-local hideButton=widget(build,"TextButton","Скрыть предпросмотр",0,294,502,36)
+local hideButton=widget(build,"TextButton","Скрыть предпросмотр",0,294,246,36)
 local resumeButton=widget(build,"TextButton","Resume / продолжить",0,338,246,30)
 local settingsOnlyButton=widget(build,"TextButton","Only settings",256,338,246,30)
 local stealer=bodies.Stealer
@@ -1993,6 +2204,8 @@ end
 local function auditPlacement()
     local ok,cp=pcall(Journal.Read,state.sourceRaw)
     if ok then return cf(cp.Transform),{Token=cp.Token,Records=cp.Records,SkipUnsupportedParts=cp.SkipUnsupportedParts==true}end
+    local recoveryOK,origin=pcall(Journal.ReadForRecovery,state.sourceRaw)
+    if recoveryOK then return cf(origin.Transform),{RecoveryCheckpoint=origin,Token=origin.Token,Records=origin.Records,SpawnHints=origin.RecoveryPending,SkipUnsupportedParts=origin.SkipUnsupportedParts==true,CheckAllOccupancy=true,AllowMissingRecorded=true,StrictPosition=true}end
     return state.previewShift or transform(),{}
 end
 local function auditScan(shift,options)
@@ -2069,6 +2282,7 @@ local function loadCurrent(requestedPath)
     local data=Http:JSONDecode(raw);local plan=planFor(data)
     state.data,state.sourceRaw,state.sourceFile=data,raw,path;filename.Text=path
     state.resumeOffer=nil;resumeButton.Text="Resume / продолжить"
+    if state.invalidateRecovery then state.invalidateRecovery()end
     state.auditScan=nil;state.auditSelected={};auditRender()
     if data.ZeroNormalized then config.OriginalPosition=false;originalPosition.Text="[ ] Original Position"end
     preview()
@@ -2092,7 +2306,7 @@ local function saveCurrent(selected,requestedName)
     gate()
     local partialOK,partialPlan=pcall(function()local _,plan=Transfer.Validate(data,{SkipUnsupportedParts=true,MaxObjects=config.MaxObjects});return plan end)
     gate()
-    data.ExporterVersion="0.1.10"
+    data.ExporterVersion="0.1.11"
     data.RestoreValidation={Pass=restorable,Error=not restorable and tostring(restoreError)or nil}
     data.PartialRestoreValidation={Pass=partialOK,Skipped=partialOK and partialPlan.Skipped or nil,Error=not partialOK and tostring(partialPlan)or nil}
     local name=(requestedName or saveName.Text):match("^%s*(.-)%s*$")
@@ -2219,6 +2433,53 @@ connect(UIS.InputEnded,function(input)if drag and input.UserInputType==drag.Type
 local SelectionUI=makeSelectionUI({state=state,body=bodies.Select,widget=widget,connect=connect,idle=idle,run=run,gate=gate,player=player,log=log,progress=progress,candidates=candidates,live=live,apply=apply,logicMatches=logicMatches,poseMatches=poseMatches,color=color,components=components,decode=function(v)return Http:JSONDecode(v)end,encode=function(v)return Http:JSONEncode(v)end,write=writefile,save=saveCurrent,logicRoot=logicRoot,destructRoot=destructRoot},Logic)
 local priorRelease=state.releaseCaches
 state.releaseCaches=function()priorRelease();SelectionUI.Release()end
+do
+    local recoveryButton=widget(build,"TextButton","После краша: анализ",256,294,246,36)
+    local ready=false
+    local function snapshot(p)
+        return{CFrame=p.CFrame,Size=p.Size,ClassName=p.ClassName,Name=p.Name,Shape=(p:IsA("Part")or p:IsA("SpawnLocation"))and p.Shape.Name or nil,Style=p:IsA("TrussPart")and p.Style.Name or nil}
+    end
+    local function same(p,s)
+        if not(s and live(p)and p.CFrame==s.CFrame and p.Size==s.Size and p.ClassName==s.ClassName and p.Name==s.Name)then return false end
+        if s.Shape and p.Shape.Name~=s.Shape then return false end
+        if s.Style and p.Style.Name~=s.Style then return false end
+        return true
+    end
+    local recovery=makeCrashRecovery({
+        gate=gate,yield=function()task.wait()end,streaming=function()return workspace.StreamingEnabled end,jobId=function()return game.JobId end,
+        validateWorld=function()
+            local current=workspace:FindFirstChild("Map");local core=current and current:FindFirstChild("Core");local destruct=current and current:FindFirstChild("Destructible")
+            assert(current==map and core and core:FindFirstChild("Buildable")==coreRoot and destruct and destruct:FindFirstChild("Buildable")==destructRoot and workspace:FindFirstChild("Logic")==logicRoot,"Контейнеры карты заменены: перезапусти скрипт после завершения загрузки карты")
+        end,
+        source=function()return state.sourceRaw,state.data,state.sourceFile end,readCheckpoint=Journal.ReadForRecovery,candidates=candidates,snapshot=snapshot,same=same,
+        requests=function(data,cp)
+            local plan=planFor(data,cp.SkipUnsupportedParts==true)
+            return Reconcile.Requests(data,cf(cp.Transform),cp.CopyLogicBlocks,false,plan.Geometry,plan.LogicBundle)
+        end,
+        begin=function(fresh,seeds)
+            previewClear();auditClear()
+            Journal.BeginRecovery(fresh.Raw,fresh.File,cf(fresh.Checkpoint.Transform),fresh.Checkpoint.CopyLogicBlocks,fresh.Checkpoint.SkipUnsupportedParts,seeds,fresh.Checkpoint)
+            state.acquireMatches=fresh.Matches;state.recoverySnapshots=fresh.Snapshots;state.recoverySame=same
+            state.job.RecoverySummary=fresh.Summary
+        end,
+        build=function(fresh)
+            return Transfer.Build(fresh.Data,cf(fresh.Checkpoint.Transform),fresh.Checkpoint.CopyLogicBlocks,{Resume=true,SkipUnsupportedParts=fresh.Checkpoint.SkipUnsupportedParts==true,MaxObjects=config.MaxObjects})
+        end,
+    },Reconcile)
+    state.invalidateRecovery=function()recovery.Clear();ready=false;recoveryButton.Text="После краша: анализ"end
+    local release=state.releaseCaches
+    state.releaseCaches=function()release();state.invalidateRecovery()end
+    connect(recoveryButton.MouseButton1Click,function()
+        run("Восстановление после краша",function()
+            local result
+            if ready then result=recovery.Apply()
+            else state.releaseCaches();result=recovery.Analyze()end
+            ready=result.RecoveryReview and result.Summary.CanRecover or false
+            recoveryButton.Text=ready and"Достроить отсутствующее"or"После краша: анализ"
+            return result
+        end,true)
+    end)
+end
 do
     local photo=bodies.Photo
     local hint=widget(photo,"TextLabel","Фото обрабатывается локальной программой на ПК.\n1. Запусти node photo/server.cjs.\n2. Открой http://127.0.0.1:8765.\n3. Выбери фото → создай → скачай .autov2.\n4. Перенеси файл в Potassium/workspace.",0,0,502,140);hint.BackgroundTransparency=1
