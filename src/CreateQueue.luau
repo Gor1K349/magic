@@ -22,10 +22,11 @@ return function(D)
                         result[p.Index]=part;D.owned(part,p.Request,p.Index)
                         for k,v in ipairs(pending)do if v==p then table.remove(pending,k);break end end
                         table.remove(arrivals,a);done=done+1
+                        if D.pendingChanged then D.pendingChanged(#pending)end
                         D.progress(done,#requests)
                     end
                 end
-                while nextIndex<=#requests and #pending<D.window()do
+                while nextIndex<=#requests and #pending<D.window()and not(D.pausing and D.pausing())do
                     D.gate()
                     local r=requests[nextIndex]
                     local collision=false
@@ -35,6 +36,7 @@ return function(D)
                     if collision then break end
                     local entry={Index=nextIndex,Request=r,SentAt=D.clock()}
                     pending[#pending+1]=entry
+                    if D.pendingChanged then D.pendingChanged(#pending)end
                     D.create(r);nextIndex=nextIndex+1
                 end
                 for _,p in ipairs(pending)do
@@ -44,6 +46,7 @@ return function(D)
             end
         end)
         close()
+        if D.pendingChanged then D.pendingChanged(0)end
         if not ok then
             D.unacknowledged(pending)
             error(err)

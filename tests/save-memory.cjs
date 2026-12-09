@@ -113,6 +113,7 @@ rawValue=2;trigger();assert(result.Saved and result.Restorable)
 local count=0;for _ in pairs(files)do count=count+1 end;assert(count==5,"Repeated saves collided")
 local loadButton={MouseButton1Click={}}
 local originalPosition={}
+local resumeButton={}
 local function preview()end
 local function auditRender()end
 `+planFor+load+String.raw`

@@ -1,6 +1,6 @@
 {
   "name": "zero-jjs-builder",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "private": true,
   "description": "Standalone JJS map saver and verified build queue",
   "engines": {
@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "node build.cjs",
-    "test": "node tests/smoke.cjs && node tests/ack.cjs && node tests/reconcile.cjs && node tests/save-memory.cjs --large && node tests/geometry-probe.cjs && node tests/selection.cjs && node tests/photo.cjs",
+    "test": "node tests/smoke.cjs && node tests/ack.cjs && node tests/reconcile.cjs && node tests/save-memory.cjs --large && node tests/geometry-probe.cjs && node tests/selection.cjs && node tests/photo.cjs && node tests/resume-pause.cjs",
     "photo:serve": "node photo/server.cjs"
   },
   "devDependencies": {

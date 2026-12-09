@@ -1,5 +1,5 @@
 {
-  "Version": "0.1.9",
+  "Version": "0.1.10",
   "Success": true,
   "Geometry": 65,
   "LogicBlocks": 10,
@@ -24,7 +24,7 @@
   "Compilation": "Fengari 0.1.4 / Lua 5.3",
   "Environment": "Modeled server; not Roblox",
   "TargetExecutionVerified": false,
-  "ScriptSHA256": "6b6114e8bb523c08a676d4777deb3d3474200078e5192d125a2f85533a8815ee",
+  "ScriptSHA256": "8beb31b8328d6c1385d910be13901d503d5b5b0c78ebd22bd167401394c89194",
   "CaptureUnusualDMGPreserved": true,
   "NonfiniteNumbersTaggedJSON": true,
   "UnsupportedRestoreRejectedBeforeCreate": true,
@@ -164,5 +164,22 @@
     "CPUAdapterExecuted": false,
     "NeuralInferenceVerified": false,
     "GeneratedBuildInRobloxVerified": false
+  },
+  "PauseResume": {
+    "CreateWindowDrainsBeforePause": true,
+    "SettersAcknowledgeBeforePause": true,
+    "NoCreateRetries": true,
+    "ExplicitGeometryDeferral": true,
+    "AmbiguousAndLogicNotDeferred": true,
+    "IncompleteMetadataBlocksDeferral": true,
+    "FreshMatchingBeforeAcceptance": true,
+    "StableSourceIndices": true,
+    "DeferredParentDecalsExcluded": true,
+    "SourceAndPendingJournalRetained": true,
+    "DeferredMapMarkedIncomplete": true,
+    "ReadonlyNativeClassifierExecuted": true,
+    "NativeClassifierRanDuringSubsequentBuild": true,
+    "NativePauseToggleVerified": false,
+    "FullRecoveryBuildVerified": false
   }
 }

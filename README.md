@@ -1,4 +1,6 @@
-# zero JJS Builder 0.1.9
+# zero JJS Builder 0.1.10
+
+Исправление 0.1.10: [пауза перед выключением Build Mode и продолжение после таймаута](docs/PAUSE_RESUME_0_1_10.md).
 
 Новые возможности 0.1.9: [выделение, групповые действия и фото](docs/BUILDER_SELECTION_PHOTO.md). Локальная нейросетевая генерация пока не проверена; установка — [photo/README.md](photo/README.md).
 

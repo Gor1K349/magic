@@ -79,6 +79,24 @@ return function(D,Logic)
         if value==nil then return {Type="nil"}end
         return value
     end
+    -- A missing acknowledgment never proves a Create was rejected. Defer only
+    -- explicitly accepted pending geometry; never silently retry or omit logic.
+    function R.ResumePlan(requests,matches,checkpoint,accepted)
+        local deferred,blocked,offered={},{},{}
+        for i,r in ipairs(requests)do
+            D.gate()
+            local m=assert(matches[r.Key],"Missing reconciliation result: "..r.Key)
+            local hint=checkpoint.Records and checkpoint.Records[r.Key]
+            if m.Status=="Matched"or(m.Status=="Missing"and not checkpoint.IncompleteMetadata)then
+                -- Ordinary matched/missing slots retain the existing behavior.
+            elseif m.Status=="Unresolved"and r.Kind=="geometry"and hint and hint.Pending and not checkpoint.IncompleteMetadata then
+                if accepted and accepted[r.Key]then deferred[r.Index]=r.Key
+                else offered[#offered+1]={Key=r.Key,Status=m.Status,Index=r.Index,Name=r.Name,Reason="Create sent, acknowledgment missing"}end
+            else blocked[#blocked+1]={Key=r.Key,Status=m.Status,Name=r.Name}end
+            if D.yield and i%100==0 then D.yield()end
+        end
+        return{DeferredGeometry=deferred,Offered=offered,Blocked=blocked,CanContinue=#offered==0 and #blocked==0}
+    end
     function R.Scan(data,shift,copyLogic,candidates,options)
         options=options or{}
         local requests=R.Requests(data,shift,copyLogic,options.OnlyLogic,options.Geometry,options.LogicBundle)

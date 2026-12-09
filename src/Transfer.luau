@@ -116,6 +116,24 @@ return function(D,Logic)
     function T.Build(data,transform,copyLogic,options)
         options=options or{}
         local _,preflight=T.Validate(data,options)
+        preflight.DeferredGeometry={};preflight.DeferredParts=0;preflight.DeferredDecals=0
+        if options.DeferredGeometry then
+            assert(options.Resume and not options.SettingsOnly,"Deferral is available only for an explicit Resume")
+            for index,key in pairs(options.DeferredGeometry)do
+                assert(type(index)=="number"and index%1==0 and data.Parts[index]and key=="g:"..index,"Invalid deferred geometry slot")
+                if preflight.Geometry[index]then
+                    preflight.Geometry[index]=nil;preflight.Parts=preflight.Parts-1
+                    preflight.DeferredParts=preflight.DeferredParts+1
+                    preflight.DeferredGeometry[#preflight.DeferredGeometry+1]={Index=index,Key=key,Reason="Unconfirmed Create explicitly deferred; no retry sent"}
+                end
+            end
+            local decals={}
+            for _,d in ipairs(preflight.Decals)do
+                if options.DeferredGeometry[d.PartIndex]then preflight.DeferredDecals=preflight.DeferredDecals+1
+                else decals[#decals+1]=d end
+            end
+            preflight.Decals=decals
+        end
         if D.preflight then D.preflight(preflight)end
         local bundle=copyLogic and preflight.LogicBundle or nil
         -- Validate/encode every Dict before the first Create.
@@ -304,7 +322,7 @@ return function(D,Logic)
             end
         end
         D.progress("Финальная проверка свойств",#entries+#logicParts,#entries+#logicParts)
-        return {Parts=#geometry,LogicBlocks=#logicParts,GeometryDefaults=preflight.GeometryDefaults,SettingsVerified=settingsApplied,SettingsExpected=settingsTotal,SettingsProcessed=settingsApplied+settingsSkipped,UnconfirmedSettings=unconfirmed,SkippedDuringBuild=settingsSkipped,CapturedOnly=bundle and preflight.CapturedOnly or{},Success=#changes==0,CompletedWithChanges=#changes>0,Changes=changes,Skipped=preflight.Skipped,SkippedParts=preflight.SkippedParts,SkippedDecals=preflight.SkippedDecals,SkippedSettings=preflight.SkippedSettings,Partial=preflight.SkippedParts+preflight.SkippedDecals+preflight.SkippedSettings>0}
+        return {Parts=#geometry,LogicBlocks=#logicParts,GeometryDefaults=preflight.GeometryDefaults,SettingsVerified=settingsApplied,SettingsExpected=settingsTotal,SettingsProcessed=settingsApplied+settingsSkipped,UnconfirmedSettings=unconfirmed,SkippedDuringBuild=settingsSkipped,CapturedOnly=bundle and preflight.CapturedOnly or{},Success=#changes==0,CompletedWithChanges=#changes>0,Changes=changes,Skipped=preflight.Skipped,SkippedParts=preflight.SkippedParts,SkippedDecals=preflight.SkippedDecals,SkippedSettings=preflight.SkippedSettings,DeferredGeometry=preflight.DeferredGeometry,DeferredParts=preflight.DeferredParts,DeferredDecals=preflight.DeferredDecals,Complete=preflight.DeferredParts+preflight.SkippedParts+preflight.SkippedDecals+preflight.SkippedSettings==0 and #changes==0,Partial=preflight.SkippedParts+preflight.SkippedDecals+preflight.SkippedSettings+preflight.DeferredParts>0}
     end
     return T
 end

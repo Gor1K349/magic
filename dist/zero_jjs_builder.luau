@@ -1,4 +1,4 @@
--- zero JJS Builder 0.1.9 | generated from src/ | JJS place 9391468976/3695
+-- zero JJS Builder 0.1.10 | generated from src/ | JJS place 9391468976/3695
 local makeLogicProfile=(function()
 -- zero physical-logic engine 0.1.0; contracts from JJS place 9391468976/3695.
 -- Dependency injection keeps the importer testable without executing the game.
@@ -269,10 +269,11 @@ return function(D)
                         result[p.Index]=part;D.owned(part,p.Request,p.Index)
                         for k,v in ipairs(pending)do if v==p then table.remove(pending,k);break end end
                         table.remove(arrivals,a);done=done+1
+                        if D.pendingChanged then D.pendingChanged(#pending)end
                         D.progress(done,#requests)
                     end
                 end
-                while nextIndex<=#requests and #pending<D.window()do
+                while nextIndex<=#requests and #pending<D.window()and not(D.pausing and D.pausing())do
                     D.gate()
                     local r=requests[nextIndex]
                     local collision=false
@@ -282,6 +283,7 @@ return function(D)
                     if collision then break end
                     local entry={Index=nextIndex,Request=r,SentAt=D.clock()}
                     pending[#pending+1]=entry
+                    if D.pendingChanged then D.pendingChanged(#pending)end
                     D.create(r);nextIndex=nextIndex+1
                 end
                 for _,p in ipairs(pending)do
@@ -291,6 +293,7 @@ return function(D)
             end
         end)
         close()
+        if D.pendingChanged then D.pendingChanged(0)end
         if not ok then
             D.unacknowledged(pending)
             error(err)
@@ -473,6 +476,24 @@ return function(D,Logic)
         if type(value)=="string"and #value>160 then return {Type="string",Bytes=#value,Prefix=string.sub(value,1,80)}end
         if value==nil then return {Type="nil"}end
         return value
+    end
+    -- A missing acknowledgment never proves a Create was rejected. Defer only
+    -- explicitly accepted pending geometry; never silently retry or omit logic.
+    function R.ResumePlan(requests,matches,checkpoint,accepted)
+        local deferred,blocked,offered={},{},{}
+        for i,r in ipairs(requests)do
+            D.gate()
+            local m=assert(matches[r.Key],"Missing reconciliation result: "..r.Key)
+            local hint=checkpoint.Records and checkpoint.Records[r.Key]
+            if m.Status=="Matched"or(m.Status=="Missing"and not checkpoint.IncompleteMetadata)then
+                -- Ordinary matched/missing slots retain the existing behavior.
+            elseif m.Status=="Unresolved"and r.Kind=="geometry"and hint and hint.Pending and not checkpoint.IncompleteMetadata then
+                if accepted and accepted[r.Key]then deferred[r.Index]=r.Key
+                else offered[#offered+1]={Key=r.Key,Status=m.Status,Index=r.Index,Name=r.Name,Reason="Create sent, acknowledgment missing"}end
+            else blocked[#blocked+1]={Key=r.Key,Status=m.Status,Name=r.Name}end
+            if D.yield and i%100==0 then D.yield()end
+        end
+        return{DeferredGeometry=deferred,Offered=offered,Blocked=blocked,CanContinue=#offered==0 and #blocked==0}
     end
     function R.Scan(data,shift,copyLogic,candidates,options)
         options=options or{}
@@ -698,6 +719,24 @@ return function(D,Logic)
     function T.Build(data,transform,copyLogic,options)
         options=options or{}
         local _,preflight=T.Validate(data,options)
+        preflight.DeferredGeometry={};preflight.DeferredParts=0;preflight.DeferredDecals=0
+        if options.DeferredGeometry then
+            assert(options.Resume and not options.SettingsOnly,"Deferral is available only for an explicit Resume")
+            for index,key in pairs(options.DeferredGeometry)do
+                assert(type(index)=="number"and index%1==0 and data.Parts[index]and key=="g:"..index,"Invalid deferred geometry slot")
+                if preflight.Geometry[index]then
+                    preflight.Geometry[index]=nil;preflight.Parts=preflight.Parts-1
+                    preflight.DeferredParts=preflight.DeferredParts+1
+                    preflight.DeferredGeometry[#preflight.DeferredGeometry+1]={Index=index,Key=key,Reason="Unconfirmed Create explicitly deferred; no retry sent"}
+                end
+            end
+            local decals={}
+            for _,d in ipairs(preflight.Decals)do
+                if options.DeferredGeometry[d.PartIndex]then preflight.DeferredDecals=preflight.DeferredDecals+1
+                else decals[#decals+1]=d end
+            end
+            preflight.Decals=decals
+        end
         if D.preflight then D.preflight(preflight)end
         local bundle=copyLogic and preflight.LogicBundle or nil
         -- Validate/encode every Dict before the first Create.
@@ -886,7 +925,7 @@ return function(D,Logic)
             end
         end
         D.progress("Финальная проверка свойств",#entries+#logicParts,#entries+#logicParts)
-        return {Parts=#geometry,LogicBlocks=#logicParts,GeometryDefaults=preflight.GeometryDefaults,SettingsVerified=settingsApplied,SettingsExpected=settingsTotal,SettingsProcessed=settingsApplied+settingsSkipped,UnconfirmedSettings=unconfirmed,SkippedDuringBuild=settingsSkipped,CapturedOnly=bundle and preflight.CapturedOnly or{},Success=#changes==0,CompletedWithChanges=#changes>0,Changes=changes,Skipped=preflight.Skipped,SkippedParts=preflight.SkippedParts,SkippedDecals=preflight.SkippedDecals,SkippedSettings=preflight.SkippedSettings,Partial=preflight.SkippedParts+preflight.SkippedDecals+preflight.SkippedSettings>0}
+        return {Parts=#geometry,LogicBlocks=#logicParts,GeometryDefaults=preflight.GeometryDefaults,SettingsVerified=settingsApplied,SettingsExpected=settingsTotal,SettingsProcessed=settingsApplied+settingsSkipped,UnconfirmedSettings=unconfirmed,SkippedDuringBuild=settingsSkipped,CapturedOnly=bundle and preflight.CapturedOnly or{},Success=#changes==0,CompletedWithChanges=#changes>0,Changes=changes,Skipped=preflight.Skipped,SkippedParts=preflight.SkippedParts,SkippedDecals=preflight.SkippedDecals,SkippedSettings=preflight.SkippedSettings,DeferredGeometry=preflight.DeferredGeometry,DeferredParts=preflight.DeferredParts,DeferredDecals=preflight.DeferredDecals,Complete=preflight.DeferredParts+preflight.SkippedParts+preflight.SkippedDecals+preflight.SkippedSettings==0 and #changes==0,Partial=preflight.SkippedParts+preflight.SkippedDecals+preflight.SkippedSettings+preflight.DeferredParts>0}
     end
     return T
 end
@@ -1256,7 +1295,7 @@ return function(D,Logic)
 end
 
 end)()
--- zero JJS Builder 0.1.9; standalone, no upstream AutoBuilder code or UI library.
+-- zero JJS Builder 0.1.10; standalone, no upstream AutoBuilder code or UI library.
 local PROFILE={PlaceId=9391468976,PlaceVersion=3695,Timeout=8,RetryCount=2}
 local MODES={Normal={Delay=0.08,Window=1,Batch=1},Rapid={Delay=0.04,Window=2,Batch=16},Batch={Delay=0.03,Window=4,Batch=48}}
 assert(game.PlaceId==PROFILE.PlaceId,"zero: открой Jujutsu Shenanigans")
@@ -1319,7 +1358,7 @@ local function widget(parent,class,text,x,y,w,h)
     v.Text,v.TextWrapped,v.Parent=text,true,parent
     return v
 end
-local title=widget(panel,"TextButton","zero | JJS Builder 0.1.9",14,10,406,34)
+local title=widget(panel,"TextButton","zero | JJS Builder 0.1.10",14,10,406,34)
 title.BackgroundTransparency=1
 local minimizeButton=widget(panel,"TextButton","—",436,10,36,34)
 local closeButton=widget(panel,"TextButton","×",478,10,36,34)
@@ -1393,6 +1432,12 @@ safeNumbers=function(value)
 end
 local function gate()
     if state.cleanup then return end
+    if state.pauseRequested and not state.awaitingCommand and(state.pendingCreates or 0)==0 then
+        state.pauseRequested=false;state.paused=true
+        if state.onPauseReady then state.onPauseReady()end
+        log("Пауза подтверждена: отправленные команды обработаны. Теперь можно выключить Build Mode.")
+        checkpoint(true)
+    end
     local start=os.clock()
     while state.paused and not state.cancel do task.wait(0.05)end
     if state.job then state.job.PausedSeconds=state.job.PausedSeconds+(os.clock()-start)end
@@ -1437,6 +1482,7 @@ local function send(args,beforeSend)
     if state.job then state.job.Commands=state.job.Commands+1 end
 end
 local function apply(label,args,predicate,allowUnconfirmed)
+    local function execute()
     local selected=args[2]
     state.job.LastCommand={Label=label,Command=args[1],Property=args[1]=="LogicProp"and args[3]or nil,SelectionCount=type(selected)=="table"and #selected or 0}
     local already,correct=pcall(predicate)
@@ -1468,6 +1514,13 @@ local function apply(label,args,predicate,allowUnconfirmed)
         return false,{Reason="Server did not confirm property after bounded retries",Mismatch=state.job.LastMismatch}
     end
     error(label..": сервер не подтвердил изменение")
+    end
+    gate();state.awaitingCommand=true
+    local ok,a,b=pcall(execute)
+    state.awaitingCommand=false
+    if not ok then error(a)end
+    gate()
+    return a,b
 end
 local function poseMatches(p,pose,size)return p.Parent and cframeMatches(p.CFrame,pose)and(p.Size-vec(size)).Magnitude<0.025 end
 local function live(p)return p.Parent and(p:IsDescendantOf(coreRoot)or p:IsDescendantOf(destructRoot)or p.Parent==logicRoot)end
@@ -1519,6 +1572,8 @@ end
 local createMany=makeCreateQueue({
     gate=gate,clock=activeClock,timeout=function()return PROFILE.Timeout end,sleep=function()task.wait()end,
     window=function()return MODES[config.Mode].Window end,
+    pausing=function()return state.pauseRequested==true end,
+    pendingChanged=function(count)state.pendingCreates=count end,
     subscribe=function(arrived)
         local connections={}
         for _,root in ipairs({coreRoot,destructRoot,logicRoot})do connections[#connections+1]=root.ChildAdded:Connect(arrived)end
@@ -1619,6 +1674,7 @@ local Transfer=makeTransfer({
     preflight=function(plan)
         state.job.Skipped,state.job.SkippedParts,state.job.SkippedDecals=plan.Skipped,plan.SkippedParts,plan.SkippedDecals
         state.job.GeometryDefaults=plan.GeometryDefaults
+        state.job.DeferredGeometry,state.job.DeferredParts,state.job.DeferredDecals=plan.DeferredGeometry,plan.DeferredParts,plan.DeferredDecals
         state.job.SkippedSettings=plan.SkippedSettings
         progress("Пропуск: "..plan.SkippedParts.." деталей, "..plan.SkippedDecals.." декалей, "..plan.SkippedSettings.." настроек",0,plan.Parts)
     end,
@@ -1790,15 +1846,19 @@ end
 local function run(label,fn,isBuild)
     if state.busy then log("Дождись завершения текущей операции");return end
     state.busy,state.cancel,state.paused=true,false,false
+    state.pauseRequested=false
     Journal.Deactivate();state.acquireMatches=nil;state.settingsOnly=false;state.reusedParts={}
     state.job={Format="ZeroJJSReportV1",Operation=label,PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,StartedAt=os.time(),PausedSeconds=0,Commands=0,Retries=0,AdaptiveDelay=config.Delay,Success=false,OwnedAtStart=#state.created}
-    state.job.AppVersion="0.1.9";Memory.Sample(true)
+    state.job.AppVersion="0.1.10";Memory.Sample(true)
     local started=os.clock()
     task.spawn(function()
         local ok,result=pcall(fn)
         if ok then
             state.job.Success=not(type(result)=="table"and result.Success==false);state.job.Result=result
-            if type(result)=="table"and result.Saved then
+            state.job.Incomplete=type(result)=="table"and(result.DeferredParts or 0)>0 or nil
+            if type(result)=="table"and result.ContinuationOffered then
+                log("Продолжение остановлено: "..#result.Offered.." неподтверждённых Create. Нажми «Продолжить без "..#result.Offered.." спорных», чтобы отложить их и достроить остальное. Эти блоки не будут повторно созданы.")
+            elseif type(result)=="table"and result.Saved then
                 local note=""
                 if not result.Restorable then
                     note=result.CanBuildWithSkips and(". Можно построить с пропуском: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей, "..result.SkippedSettings.." настроек.")or(". Есть ограничения восстановления: "..tostring(result.RestoreError))
@@ -1808,9 +1868,9 @@ local function run(label,fn,isBuild)
                 log("Загружено. К постройке деталей: "..result.Parts..". Пропуск: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей, "..result.SkippedSettings.." настроек."..(result.GeometryDefaults and #result.GeometryDefaults>0 and(" Штатный стиль Truss: "..#result.GeometryDefaults..".")or""))
             elseif type(result)=="table"and result.CompletedWithChanges then
                 state.job.Preserved=true;state.job.RequiresReview=true
-                log("Постройка создана. Расхождений при финальной проверке: "..#result.Changes..". Объекты сохранены."..(result.Partial and(" Пропущено настроек: "..result.SkippedSettings..".")or""))
+                log("Постройка создана. Расхождений при финальной проверке: "..#result.Changes..". Объекты сохранены."..(result.Partial and(" Пропущено настроек: "..result.SkippedSettings..".")or"")..((result.DeferredParts or 0)>0 and(" Отложено блоков: "..result.DeferredParts..". Карта неполная.")or""))
             elseif type(result)=="table"and result.SettingsExpected then
-                log(label..": завершено. Настроек проверено: "..result.SettingsVerified.." / "..result.SettingsExpected..(result.Partial and(". Пропущено: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей, "..result.SkippedSettings.." настроек.")or""))
+                log(label..": завершено. Настроек проверено: "..result.SettingsVerified.." / "..result.SettingsExpected..(result.Partial and(". Пропущено: "..result.SkippedParts.." деталей, "..result.SkippedDecals.." декалей, "..result.SkippedSettings.." настроек.")or"")..((result.DeferredParts or 0)>0 and(" Отложено неподтверждённых блоков: "..result.DeferredParts..". Карта неполная; исходник и журнал сохранены.")or""))
             else log(label..": завершено")end
         else
             state.job.Error=tostring(result)
@@ -1832,6 +1892,8 @@ local function run(label,fn,isBuild)
         if not saved then warn("zero: report write failed: "..tostring(err))end
         details.Text="Команд: "..state.job.Commands.." | повторов: "..state.job.Retries.." | "..string.format("%.1f",state.job.Duration).." с | "..file
         state.busy,state.paused=false,false
+        state.pauseRequested=false
+        if state.onPauseReset then state.onPauseReset()end
         checkpoint(true)
     end)
 end
@@ -1844,6 +1906,8 @@ local originalPosition=widget(build,"TextButton","[✓] Original Position",0,132
 local previewButton=widget(build,"TextButton","Preview / обновить",256,132,246,36)
 local buildButton=widget(build,"TextButton","BUILD",0,178,502,55);buildButton.BackgroundColor3=Color3.fromRGB(27,107,87)
 local pauseButton=widget(build,"TextButton","Pause / Resume",0,244,160,40)
+state.onPauseReady=function()pauseButton.Text="Продолжить (Build Mode вкл.)"end
+state.onPauseReset=function()pauseButton.Text="Pause / Resume"end
 local stopButton=widget(build,"TextButton","Stop",171,244,160,40)
 local destroyButton=widget(build,"TextButton","Destroy created",342,244,160,40)
 local hideButton=widget(build,"TextButton","Скрыть предпросмотр",0,294,502,36)
@@ -2004,6 +2068,7 @@ local function loadCurrent(requestedPath)
     local raw=readfile(path)
     local data=Http:JSONDecode(raw);local plan=planFor(data)
     state.data,state.sourceRaw,state.sourceFile=data,raw,path;filename.Text=path
+    state.resumeOffer=nil;resumeButton.Text="Resume / продолжить"
     state.auditScan=nil;state.auditSelected={};auditRender()
     if data.ZeroNormalized then config.OriginalPosition=false;originalPosition.Text="[ ] Original Position"end
     preview()
@@ -2027,7 +2092,7 @@ local function saveCurrent(selected,requestedName)
     gate()
     local partialOK,partialPlan=pcall(function()local _,plan=Transfer.Validate(data,{SkipUnsupportedParts=true,MaxObjects=config.MaxObjects});return plan end)
     gate()
-    data.ExporterVersion="0.1.9"
+    data.ExporterVersion="0.1.10"
     data.RestoreValidation={Pass=restorable,Error=not restorable and tostring(restoreError)or nil}
     data.PartialRestoreValidation={Pass=partialOK,Skipped=partialOK and partialPlan.Skipped or nil,Error=not partialOK and tostring(partialPlan)or nil}
     local name=(requestedName or saveName.Text):match("^%s*(.-)%s*$")
@@ -2069,13 +2134,24 @@ connect(resumeButton.MouseButton1Click,function()run("Продолжение",fu
     local requests=Reconcile.Requests(state.data,shift,cp.CopyLogicBlocks,false,plan.Geometry,plan.LogicBundle)
     progress("Поиск блоков контрольной точки",0,#requests)
     local matched=Reconcile.Match(requests,candidates(),{Token=cp.Token,Records=cp.Records})
-    for _,r in ipairs(requests)do
-        local m=matched[r.Key]
-        assert(m.Status=="Matched"or(m.Status=="Missing"and not cp.IncompleteMetadata),"Продолжение остановлено: "..r.Key.." ("..m.Status.."). Используй Compare; дубликаты не создавались.")
+    local offer=state.resumeOffer
+    local accepted=offer and offer.Raw==state.sourceRaw and offer.Token==cp.Token and offer.Keys or nil
+    local recovery=Reconcile.ResumePlan(requests,matched,cp,accepted)
+    if #recovery.Blocked>0 then
+        state.resumeOffer=nil;resumeButton.Text="Resume / продолжить"
+        local m=recovery.Blocked[1]
+        error("Продолжение остановлено: "..m.Key.." ("..m.Status.."). Используй Compare; неоднозначные объекты и logic не пропускаются автоматически.")
     end
+    if #recovery.Offered>0 then
+        local keys={};for _,m in ipairs(recovery.Offered)do keys[m.Key]=true end
+        state.resumeOffer={Raw=state.sourceRaw,Token=cp.Token,Keys=keys}
+        resumeButton.Text="Продолжить без "..#recovery.Offered.." спорных"
+        return{Success=false,ContinuationOffered=true,Offered=recovery.Offered,Created=0,Deleted=0}
+    end
+    state.resumeOffer=nil;resumeButton.Text="Resume / продолжить"
     Journal.Activate(cp);state.acquireMatches=matched
     previewClear()
-    local result=Transfer.Build(state.data,shift,cp.CopyLogicBlocks,{Resume=true,SkipUnsupportedParts=cp.SkipUnsupportedParts==true,MaxObjects=config.MaxObjects})
+    local result=Transfer.Build(state.data,shift,cp.CopyLogicBlocks,{Resume=true,SkipUnsupportedParts=cp.SkipUnsupportedParts==true,MaxObjects=config.MaxObjects,DeferredGeometry=recovery.DeferredGeometry})
     result.Reused=state.job.Reused or 0;return result
 end,true)end)
 connect(settingsOnlyButton.MouseButton1Click,function()run("Только настройки",function()
@@ -2116,7 +2192,17 @@ connect(selectPage.MouseButton1Click,idle(function()
     auditRender()
 end))
 connect(previewButton.MouseButton1Click,idle(preview));connect(hideButton.MouseButton1Click,idle(previewClear))
-connect(pauseButton.MouseButton1Click,function()if state.busy then state.paused=not state.paused;log(state.paused and "Пауза"or"Продолжение")end end)
+connect(pauseButton.MouseButton1Click,function()
+    if not state.busy then return end
+    if state.paused then
+        state.paused=false;state.pauseRequested=false;pauseButton.Text="Pause / Resume";log("Продолжение. Build Mode должен быть включён.")
+    elseif state.pauseRequested then
+        state.pauseRequested=false;pauseButton.Text="Pause / Resume";log("Запрос паузы отменён")
+    else
+        state.pauseRequested=true;pauseButton.Text="Ожидание подтверждений…"
+        log("Пауза запрошена. Дождись «Пауза подтверждена» перед выключением Build Mode.")
+    end
+end)
 connect(stopButton.MouseButton1Click,function()if state.busy then state.cancel=true;state.paused=false;log("Остановка...")end end)
 connect(destroyButton.MouseButton1Click,function()run("Удаление созданных блоков",function()local ok,err=rollback();assert(ok,err);return {Success=true}end)end)
 -- Dragging and folding keep controls usable without external UI dependencies.
