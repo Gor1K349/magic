@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "node build.cjs",
-    "test": "node tests/smoke.cjs && node tests/ack.cjs && node tests/reconcile.cjs && node tests/save-memory.cjs --large && node tests/geometry-probe.cjs && node tests/selection.cjs && node tests/photo.cjs && node tests/resume-pause.cjs && node tests/crash-recovery.cjs && node tests/recovery-ux.cjs",
+    "test": "node tests/transparency.cjs && node tests/smoke.cjs && node tests/ack.cjs && node tests/reconcile.cjs && node tests/save-memory.cjs --large && node tests/geometry-probe.cjs && node tests/selection.cjs && node tests/photo.cjs && node tests/resume-pause.cjs && node tests/crash-recovery.cjs && node tests/recovery-ux.cjs",
     "photo:serve": "node photo/server.cjs"
   },
   "devDependencies": {

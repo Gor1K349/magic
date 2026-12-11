@@ -35,7 +35,9 @@ return function(D,Logic)
             for _,x in ipairs(p.Size)do assert(x>0,label..": non-positive size")end
             for _,x in ipairs(p.Color)do assert(x>=0 and x<=1,label..": invalid color")end
             assert(type(p.Material)=="string" and D.materialExists(p.Material),label..": invalid material")
-            assert(finite(p.Transparency) and p.Transparency>=0 and p.Transparency<=1,label..": invalid transparency")
+            if not(finite(p.Transparency) and p.Transparency>=0 and p.Transparency<=1)then
+                unsupported=unsupported or(label..": invalid transparency ("..tostring(p.Transparency).."; expected finite number in [0, 1])")
+            end
             if(p.Reflectance or 0)~=0 then unsupported=unsupported or(label..": no observed setter for Reflectance")end
             assert(type(p.CanCollide)=="boolean",label..": invalid collision flag")
             for _,key in ipairs({"CastShadow","Breakable","Neutral"})do
