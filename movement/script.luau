@@ -1,7 +1,7 @@
--- zero JJS Movement 0.1.0 | standalone; no builder dependencies.
+-- zero JJS Movement 0.1.1 | standalone; no builder dependencies.
 -- Uses public character physics APIs; target runtime compatibility is unverified.
 local CONFIG = {Speed = 60, MinSpeed = 10, MaxSpeed = 200, Boost = 1.75,
-    GuiName = "ZeroJJSMovement", Version = "0.1.0"}
+    GuiName = "ZeroJJSMovement", Version = "0.1.1"}
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Input = game:GetService("UserInputService")
@@ -27,7 +27,7 @@ local function connect(signal, callback)
 end
 local function restoreCollisions()
     for part, original in pairs(collisions) do
-        if part.Parent then part.CanCollide = original end
+        if not part.CanCollide then part.CanCollide = original end
     end
     table.clear(collisions)
 end
@@ -42,7 +42,9 @@ local function stopFlight()
         end
         savedHumanoid = nil
     end
-    if flying and root and root.Parent then
+    if flying and root and root.Parent and not root.Anchored
+        and humanoid and humanoid.Health > 0 and not humanoid.SeatPart
+        and root.AssemblyRootPart and root.AssemblyRootPart:IsDescendantOf(character) then
         root.AssemblyLinearVelocity = Vector3.zero
         root.AssemblyAngularVelocity = Vector3.zero
     end
@@ -181,6 +183,7 @@ local function toggleFly()
 end
 local function toggleClip()
     if not noclip and not ready() then refresh("Character not ready"); return end
+    if not noclip and humanoid.SeatPart then refresh("Leave the seat before enabling Noclip"); return end
     noclip = not noclip
     if not noclip then restoreCollisions() end
     refresh()
@@ -238,16 +241,20 @@ connect(RunService.PreSimulation, function()
         if flying or noclip then reset("Character unavailable; modes reset") end
         return
     end
+    if (noclip or flying) and humanoid.SeatPart then
+        reset("Seated; modes reset")
+        return
+    end
     if noclip then
         for _, part in ipairs(character:GetDescendants()) do
-            if part:IsA("BasePart") then
-                if collisions[part] == nil then collisions[part] = part.CanCollide end
+            if part:IsA("BasePart") and part.CanCollide then
+                collisions[part] = true
                 part.CanCollide = false
             end
         end
         for part, original in pairs(collisions) do
             if not part:IsDescendantOf(character) then
-                if part.Parent then part.CanCollide = original end
+                if not part.CanCollide then part.CanCollide = original end
                 collisions[part] = nil
             end
         end
