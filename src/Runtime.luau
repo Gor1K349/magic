@@ -638,7 +638,7 @@ end
 local build=bodies.Build
 local filename=widget(build,"TextBox",old and type(old.sourceFile)=="string"and old.sourceFile or"zero_jjs_recovered.autov2",0,0,502,36);filename.ClearTextOnFocus=false
 local loadButton=widget(build,"TextButton","Load File",0,44,246,36)
-local listButton=widget(build,"TextButton","List Files",256,44,246,36)
+local listButton=widget(build,"TextButton","Выбрать файл ▾",256,44,246,36)
 local modeButton=widget(build,"TextButton","Build Mode: Batch",0,88,502,36)
 local originalPosition=widget(build,"TextButton","[✓] Original Position",0,132,246,36)
 local previewButton=widget(build,"TextButton","Preview / обновить",256,132,246,36)
@@ -818,14 +818,89 @@ local function loadCurrent(requestedPath)
 end)
 end
 connect(loadButton.MouseButton1Click,function()loadCurrent()end)
-connect(listButton.MouseButton1Click,idle(function()
-    assert(type(listfiles)=="function","listfiles unavailable")
-    local names={};for _,path in ipairs(listfiles(""))do if(path:match("%.autov2$")or path:match("%.zerojjs$"))and not path:find("zero_jjs_resume_source_",1,true)then names[#names+1]=path end end
-    table.sort(names);state.files=names
-    if #names==0 then log("Файлы .autov2 не найдены");return end
-    state.fileIndex=((state.fileIndex or 0)%#names)+1;filename.Text=names[state.fileIndex]
-    log("Файл "..state.fileIndex.." / "..#names..". Нажми List Files ещё раз для следующего.")
-end))
+do
+    -- File selection fills the path; Load File retains validation/loading.
+    local picker=Instance.new("Frame")
+    picker.Name="FilePicker";picker.Size,picker.Position=UDim2.fromOffset(502,284),UDim2.fromOffset(0,84)
+    picker.BackgroundColor3,picker.BorderSizePixel=Color3.fromRGB(27,31,40),0
+    picker.Active,picker.Visible,picker.ZIndex,picker.Parent=true,false,20,build
+    local heading=widget(picker,"TextLabel","Выбери файл",10,4,316,30)
+    heading.BackgroundTransparency=1;heading.TextXAlignment=Enum.TextXAlignment.Left;heading.ZIndex=21
+    local refresh=widget(picker,"TextButton","Обновить",334,4,116,30);refresh.ZIndex=21
+    local close=widget(picker,"TextButton","×",458,4,34,30);close.ZIndex=21
+    local search=widget(picker,"TextBox","",10,42,482,32)
+    search.Name="FileSearch";search.PlaceholderText="Поиск по имени файла";search.ClearTextOnFocus=false;search.ZIndex=21
+    local list=Instance.new("ScrollingFrame")
+    list.Name="FileList";list.Size,list.Position=UDim2.fromOffset(482,194),UDim2.fromOffset(10,82)
+    list.BackgroundTransparency,list.BorderSizePixel,list.ScrollBarThickness=1,0,8
+    list.ScrollingDirection=Enum.ScrollingDirection.Y
+    list.CanvasSize,list.ZIndex,list.Parent=UDim2.fromOffset(0,0),21,picker
+    local names,rowConnections={},{ }
+    local function clearRows()
+        for _,c in ipairs(rowConnections)do c:Disconnect()end;rowConnections={}
+        for _,v in ipairs(list:GetChildren())do v:Destroy()end
+    end
+    local function basename(path)return path:match("[^/\\]+$")or path end
+    local function hide()picker.Visible=false;search:ReleaseFocus()end
+    local function render()
+        clearRows()
+        local query=string.lower(search.Text):match("^%s*(.-)%s*$")
+        local count=0
+        for _,path in ipairs(names)do
+            if query==""or string.find(string.lower(basename(path)),query,1,true)then
+                local selectedPath=path
+                local row=widget(list,"TextButton",basename(path),0,count*38,470,34)
+                row.Name="FileRow";row.TextWrapped=false;row.TextTruncate=Enum.TextTruncate.AtEnd
+                row.TextXAlignment=Enum.TextXAlignment.Left;row.ZIndex=22
+                if filename.Text==path then row.BackgroundColor3=Color3.fromRGB(27,107,87)end
+                rowConnections[#rowConnections+1]=row.MouseButton1Click:Connect(idle(function()
+                    filename.Text=selectedPath;hide()
+                    log("Выбран файл: "..selectedPath..". Нажми Load File.")
+                end))
+                count=count+1
+            end
+        end
+        heading.Text="Файлы: "..count.." / "..#names
+        if count==0 then
+            local empty=widget(list,"TextLabel",#names==0 and"Нет файлов .autov2 / .zerojjs"or"Совпадений нет",0,0,470,64)
+            empty.BackgroundTransparency=1;empty.ZIndex=22
+        end
+        list.CanvasSize=UDim2.fromOffset(0,count*38)
+        list.CanvasPosition=Vector2.new(0,0)
+    end
+    local function readNames()
+        assert(type(listfiles)=="function","listfiles unavailable")
+        local found,seen={},{ }
+        for _,path in ipairs(listfiles(""))do
+            if type(path)=="string"then
+                local name=string.lower(basename(path))
+                local key=string.lower((path:gsub("\\","/")))
+                if(name:match("%.autov2$")or name:match("%.zerojjs$"))and not name:find("zero_jjs_resume_source_",1,true)and not seen[key]then
+                    seen[key]=true;found[#found+1]=path
+                end
+            end
+        end
+        table.sort(found,function(a,b)
+            local aa,bb=string.lower(basename(a)),string.lower(basename(b))
+            if aa==bb then return a<b end
+            return aa<bb
+        end)
+        names=found;state.files=found
+        render()
+    end
+    connect(listButton.MouseButton1Click,idle(function()
+        if picker.Visible then hide();return end
+        readNames();picker.Visible=true
+    end))
+    connect(refresh.MouseButton1Click,idle(readNames))
+    connect(close.MouseButton1Click,hide)
+    connect(search:GetPropertyChangedSignal("Text"),render)
+    connect(build:GetPropertyChangedSignal("Visible"),function()if not build.Visible then hide()end end)
+    connect(panel:GetPropertyChangedSignal("Visible"),function()if not panel.Visible then hide()end end)
+    connect(UIS.InputBegan,function(input)if picker.Visible and input.KeyCode==Enum.KeyCode.Escape then hide()end end)
+    connect(gui.Destroying,clearRows)
+    state.hideFilePicker=hide
+end
 local function saveCurrent(selected,requestedName)
     run("Сохранение",function()
     state.releaseCaches()
@@ -1039,6 +1114,7 @@ do
     local disabled={}
     state.onBusyChanged=function(busy)
         if busy then
+            if state.hideFilePicker then state.hideFilePicker()end
             for _,body in pairs(bodies)do for _,button in ipairs(body:GetDescendants())do
                 if button:IsA("TextButton")and button~=pauseButton and button~=stopButton and button~=modeButton then
                     local hasInteractable,interactable=pcall(function()return button.Interactable end)
