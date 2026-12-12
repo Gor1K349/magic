@@ -1,0 +1,68 @@
+{
+  "Target": {
+    "PlaceId": 112237800564065,
+    "Build": 353
+  },
+  "Method": "Potassium live client; property readback, 20 sample parts; no visual screenshot validation",
+  "Result": {
+    "Before": {
+      "Bushes": false,
+      "Leaves": false,
+      "Counts": {
+        "Bushes": 0,
+        "Leaves": 0
+      },
+      "Busy": {
+        "Bushes": false,
+        "Leaves": false
+      },
+      "Zoom": false,
+      "ActualFOV": 95.00000762939453,
+      "DesiredFOV": 40,
+      "Build": 353
+    },
+    "FOVAfter": 95.00000762939453,
+    "After": {
+      "Bushes": false,
+      "Leaves": false,
+      "Counts": {
+        "Bushes": 0,
+        "Leaves": 0
+      },
+      "Busy": {
+        "Bushes": false,
+        "Leaves": false
+      },
+      "Zoom": false,
+      "ActualFOV": 95.00000762939453,
+      "DesiredFOV": 40,
+      "Build": 353
+    },
+    "Checks": {
+      "HiddenSamples": true,
+      "FOVRestored": true,
+      "CollisionsUnchanged": true,
+      "ZoomApplied": true,
+      "TransparencyRestored": true
+    },
+    "FOVDuring": 40,
+    "Samples": 20,
+    "Hidden": {
+      "Bushes": true,
+      "Leaves": true,
+      "Counts": {
+        "Bushes": 542,
+        "Leaves": 1670
+      },
+      "Busy": {
+        "Bushes": false,
+        "Leaves": false
+      },
+      "Zoom": false,
+      "ActualFOV": 95.00000762939453,
+      "DesiredFOV": 40,
+      "Build": 353
+    },
+    "FOVBefore": 95.00000762939453
+  }
+}
