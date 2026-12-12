@@ -425,6 +425,7 @@ local function statCharacter()
     return h
 end
 local function applyStat(mode, key)
+    if flying then stopFlight(); refresh("Fly disabled for walking/jumping") end
     local h = statCharacter()
     if not h or h.SeatPart then
         restoreStat(mode)
