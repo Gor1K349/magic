@@ -1,7 +1,7 @@
--- zero JJS Movement 0.1.2 | standalone; no builder dependencies.
+-- zero JJS Movement 0.1.3 | standalone; no builder dependencies.
 -- Uses public character physics APIs; target runtime compatibility is unverified.
 local CONFIG = {Speed = 60, MinSpeed = 10, MaxSpeed = 200, Boost = 1.75,
-    GuiName = "ZeroJJSMovement", Version = "0.1.2"}
+    GuiName = "ZeroJJSMovement", Version = "0.1.3"}
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Input = game:GetService("UserInputService")
@@ -20,6 +20,7 @@ local connections, collisions, movers = {}, {}, {}
 local character, humanoid, root, savedHumanoid
 local flying, noclip, closed, focused = false, false, false, true
 local speed = CONFIG.Speed
+local clickTP, tpButton = false, nil
 local function connect(signal, callback)
     local c = signal:Connect(callback)
     table.insert(connections, c)
@@ -63,7 +64,7 @@ end
 local gui = make("ScreenGui", playerGui, {Name = CONFIG.GuiName,
     ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling})
 local stopEvent = make("BindableEvent", gui, {Name = "Stop"})
-local panel = make("Frame", gui, {Size = UDim2.fromOffset(310, 350),
+local panel = make("Frame", gui, {Size = UDim2.fromOffset(310, 394),
     Position = UDim2.new(0, 24, 0.3, 0), BackgroundColor3 = Color3.fromRGB(24, 27, 35),
     BorderSizePixel = 0, Active = true})
 make("UICorner", panel, {CornerRadius = UDim.new(0, 10)})
@@ -110,6 +111,8 @@ local function refresh(message)
         .. " / build " .. tostring(game.PlaceVersion)
 end
 local function reset(message)
+    clickTP = false
+    if tpButton then tpButton.Text = "Click TP: OFF (Ctrl + click)" end
     stopFlight()
     noclip = false
     restoreCollisions()
@@ -129,7 +132,7 @@ local minimized = false
 connect(minimize.Activated, function()
     minimized = not minimized
     body.Visible = not minimized
-    panel.Size = UDim2.fromOffset(310, minimized and 40 or 350)
+    panel.Size = UDim2.fromOffset(310, minimized and 40 or 394)
     minimize.Text = minimized and "+" or "-"
 end)
 
@@ -331,6 +334,48 @@ connect(RunService.Heartbeat, function(dt)
     if closed or not espEnabled then return end
     espElapsed = espElapsed + dt
     if espElapsed >= 1 then espElapsed = 0; scanESP() end
+end)
+
+
+-- Click teleport is a single local move, without retries or server bypass.
+local mouse = player:GetMouse()
+local lastTP = -math.huge
+tpButton = button(body, "Click TP: OFF (Ctrl + click)", 0, 296, 286, 36)
+connect(tpButton.Activated, function()
+    clickTP = not clickTP
+    tpButton.Text = "Click TP: " .. (clickTP and "ON" or "OFF") .. " (Ctrl + click)"
+end)
+connect(Input.InputBegan, function(input, processed)
+    if closed or not clickTP or processed or not focused or Input:GetFocusedTextBox() then return end
+    if input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+    if not (Input:IsKeyDown(Enum.KeyCode.LeftControl) or Input:IsKeyDown(Enum.KeyCode.RightControl)) then return end
+    if not ready() or humanoid.SeatPart then refresh("TP: character unavailable or seated"); return end
+    if os.clock() - lastTP < 0.4 then return end
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {character}
+    params.RespectCanCollide = true
+    local ray = mouse.UnitRay
+    local hit = workspace:Raycast(ray.Origin, ray.Direction * 2000, params)
+    if not hit then refresh("TP: aim at a loaded surface"); return end
+    -- Stand above floors; leave space outside vertical surfaces.
+    local legs = character:FindFirstChild("Left Leg")
+    local height = humanoid.HipHeight + root.Size.Y * 0.5
+    if humanoid.RigType == Enum.HumanoidRigType.R6 and legs then height = height + legs.Size.Y end
+    local destination = hit.Position + Vector3.yAxis * (height + 0.3)
+    if hit.Normal.Y < 0.5 then
+        destination = destination + hit.Normal * (math.max(root.Size.X, root.Size.Z) + 0.5)
+    end
+    if (destination - root.Position).Magnitude > 2000 then refresh("TP: target too far"); return end
+    lastTP = os.clock()
+    local ok, err = pcall(function()
+        stopFlight()
+        character:PivotTo(character:GetPivot() + (destination - root.Position))
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+    end)
+    if ok then refresh("TP: local move sent")
+    else warn("[zero JJS Movement] TP: " .. tostring(err)); refresh("TP failed; see console") end
 end)
 
 refresh("Loaded v" .. CONFIG.Version)
