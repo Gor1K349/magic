@@ -1,7 +1,7 @@
--- zero JJS Movement 0.1.3 | standalone; no builder dependencies.
+-- zero JJS Movement 0.1.4 | standalone; no builder dependencies.
 -- Uses public character physics APIs; target runtime compatibility is unverified.
 local CONFIG = {Speed = 60, MinSpeed = 10, MaxSpeed = 200, Boost = 1.75,
-    GuiName = "ZeroJJSMovement", Version = "0.1.3"}
+    GuiName = "ZeroJJSMovement", Version = "0.1.4"}
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Input = game:GetService("UserInputService")
@@ -64,7 +64,7 @@ end
 local gui = make("ScreenGui", playerGui, {Name = CONFIG.GuiName,
     ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling})
 local stopEvent = make("BindableEvent", gui, {Name = "Stop"})
-local panel = make("Frame", gui, {Size = UDim2.fromOffset(310, 394),
+local panel = make("Frame", gui, {Size = UDim2.fromOffset(310, 350),
     Position = UDim2.new(0, 24, 0.3, 0), BackgroundColor3 = Color3.fromRGB(24, 27, 35),
     BorderSizePixel = 0, Active = true})
 make("UICorner", panel, {CornerRadius = UDim.new(0, 10)})
@@ -132,7 +132,7 @@ local minimized = false
 connect(minimize.Activated, function()
     minimized = not minimized
     body.Visible = not minimized
-    panel.Size = UDim2.fromOffset(310, minimized and 40 or 394)
+    panel.Size = UDim2.fromOffset(310, minimized and 40 or 350)
     minimize.Text = minimized and "+" or "-"
 end)
 
@@ -340,7 +340,9 @@ end)
 -- Click teleport is a single local move, without retries or server bypass.
 local mouse = player:GetMouse()
 local lastTP = -math.huge
-tpButton = button(body, "Click TP: OFF (Ctrl + click)", 0, 296, 286, 36)
+tpButton = button(gui, "Click TP: OFF (Ctrl + click)", 0, 0, 250, 40)
+tpButton.Position = UDim2.new(1, -266, 0.5, -20)
+tpButton.ZIndex = 10
 connect(tpButton.Activated, function()
     clickTP = not clickTP
     tpButton.Text = "Click TP: " .. (clickTP and "ON" or "OFF") .. " (Ctrl + click)"
