@@ -1,7 +1,7 @@
--- zero JJS Movement 0.1.6 | standalone; no builder dependencies.
+-- zero JJS Movement 0.1.7 | standalone; no builder dependencies.
 -- Uses public character physics APIs; target runtime compatibility is unverified.
 local CONFIG = {Speed = 60, MinSpeed = 10, MaxSpeed = 200, Boost = 1.75,
-    GuiName = "ZeroJJSMovement", Version = "0.1.6"}
+    GuiName = "ZeroJJSMovement", Version = "0.1.7"}
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Input = game:GetService("UserInputService")
@@ -30,7 +30,7 @@ end
 -- Snapshot only properties changed by these controls; do not overwrite newer game changes on cleanup.
 local statModes = {
     Walk = {Enabled = false, Value = 32, Min = 8, Max = 150, Step = 8, Label = "Walk", Saved = {}},
-    Jump = {Enabled = false, Value = 2, Min = 1, Max = 5, Step = 0.5, Label = "Jump x", Saved = {}},
+    Jump = {Enabled = false, Value = 14, Min = 2, Max = 60, Step = 2, Label = "Jump h", Saved = {}},
 }
 local refreshStats = function() end
 local function restoreStat(mode)
@@ -85,17 +85,19 @@ end
 local gui = make("ScreenGui", playerGui, {Name = CONFIG.GuiName,
     ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling})
 local stopEvent = make("BindableEvent", gui, {Name = "Stop"})
-local panel = make("Frame", gui, {Size = UDim2.fromOffset(310, 482),
-    Position = UDim2.new(0, 24, 0.3, 0), BackgroundColor3 = Color3.fromRGB(24, 27, 35),
+local panel = make("Frame", gui, {Size = UDim2.fromOffset(310, math.clamp(gui.AbsoluteSize.Y - 48, 180, 548)),
+    Position = UDim2.fromOffset(24, 24), BackgroundColor3 = Color3.fromRGB(24, 27, 35),
     BorderSizePixel = 0, Active = true})
 make("UICorner", panel, {CornerRadius = UDim.new(0, 10)})
 local title = make("TextLabel", panel, {Size = UDim2.new(1, -88, 0, 40),
     Position = UDim2.fromOffset(12, 0), BackgroundTransparency = 1,
-    Text = "zero | JJS v0.1.6", TextColor3 = Color3.fromRGB(235, 240, 255),
+    Text = "zero | JJS v0.1.7", TextColor3 = Color3.fromRGB(235, 240, 255),
     TextSize = 17, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left,
     Active = true})
-local body = make("Frame", panel, {Position = UDim2.fromOffset(12, 46),
-    Size = UDim2.new(1, -24, 1, -54), BackgroundTransparency = 1})
+local body = make("ScrollingFrame", panel, {Position = UDim2.fromOffset(12, 46),
+    Size = UDim2.new(1, -24, 1, -54), BackgroundTransparency = 1,
+    BorderSizePixel = 0, CanvasSize = UDim2.fromOffset(0, 486),
+    ScrollBarThickness = 4, ScrollingDirection = Enum.ScrollingDirection.Y})
 local function button(parent, text, x, y, w, h)
     local b = make("TextButton", parent, {Text = text, Position = UDim2.fromOffset(x, y),
         Size = UDim2.fromOffset(w, h), BackgroundColor3 = Color3.fromRGB(48, 54, 69),
@@ -155,7 +157,7 @@ local minimized = false
 connect(minimize.Activated, function()
     minimized = not minimized
     body.Visible = not minimized
-    panel.Size = UDim2.fromOffset(310, minimized and 40 or 482)
+    panel.Size = UDim2.fromOffset(310, minimized and 40 or math.clamp(gui.AbsoluteSize.Y - 48, 180, 548))
     minimize.Text = minimized and "+" or "-"
 end)
 
@@ -409,38 +411,58 @@ connect(Input.InputBegan, function(input, processed)
 end)
 
 
--- Apply once per explicit control change; no per-frame enforcement of humanoid stats.
+-- Explicit property controls: absolute speed/height, never a multiplier of a possibly zero baseline.
+local statsMessage = "Walk: studs/s | Jump h: target height"
+local statReadout = make("TextLabel", body, {Position = UDim2.fromOffset(0, 428),
+    Size = UDim2.fromOffset(280, 54), BackgroundTransparency = 1,
+    TextColor3 = Color3.fromRGB(190, 205, 230), TextSize = 11, TextWrapped = true,
+    Font = Enum.Font.Gotham, Text = statsMessage})
+local function statCharacter()
+    -- Resolve at the time of the click, rather than waiting for the simulation callback.
+    local c = player.Character
+    local h = c and c:FindFirstChildOfClass("Humanoid")
+    if not h or h.Health <= 0 then return nil end
+    return h
+end
 local function applyStat(mode, key)
-    if not ready() then
+    local h = statCharacter()
+    if not h or h.SeatPart then
         restoreStat(mode)
+        statsMessage = "Character unavailable or seated"
         refreshStats()
-        refresh("Stats: character unavailable")
         return
     end
-    local properties = key == "Walk" and {"WalkSpeed"} or {"JumpPower", "JumpHeight"}
-    local ok, err = pcall(function()
-        for _, property in ipairs(properties) do
-            local saved = mode.Saved[property]
-            if not saved then
-                saved = {Object = humanoid, Original = humanoid[property]}
-                mode.Saved[property] = saved
-            end
-            local value = mode.Value
-            if key == "Jump" then
-                value = saved.Original * (property == "JumpPower" and math.sqrt(mode.Value) or mode.Value)
-                if property == "JumpPower" then value = math.min(1000, value) end
-            end
-            humanoid[property] = value
-            saved.Last = humanoid[property]
+    local property = key == "Walk" and "WalkSpeed" or (h.UseJumpPower and "JumpPower" or "JumpHeight")
+    local saved = mode.Saved[property]
+    if saved and saved.Object ~= h then restoreStat(mode); saved = nil end
+    -- If the game changed jump mode, retire the previous property's snapshot.
+    for other in pairs(mode.Saved) do
+        if other ~= property then restoreStat(mode); saved = nil; break end
+    end
+    local value = mode.Value
+    if property == "JumpPower" then
+        if workspace.Gravity <= 0 then
+            statsMessage = "Jump height requires positive gravity"
+            refreshStats()
+            return
         end
+        value = math.sqrt(2 * workspace.Gravity * mode.Value)
+    end
+    local ok, err = pcall(function()
+        if not saved then
+            saved = {Object = h, Original = h[property]}
+            mode.Saved[property] = saved
+        end
+        h[property] = value
+        saved.Last = h[property]
     end)
     if not ok then
         restoreStat(mode)
+        statsMessage = "Apply failed; see console"
         warn("[zero JJS Movement] stats: " .. tostring(err))
-        refresh("Stats failed; see console")
     else
         mode.Enabled = true
-        refresh("Stats applied locally")
+        statsMessage = "Applied locally; walk or jump to check"
     end
     refreshStats()
 end
@@ -450,7 +472,7 @@ refreshStats = function()
             mode.Button.Text = mode.Label .. ": " .. (mode.Enabled and "ON" or "OFF")
             mode.Button.BackgroundColor3 = mode.Enabled and Color3.fromRGB(38, 111, 92)
                 or Color3.fromRGB(48, 54, 69)
-            mode.Box.Text = tostring(mode.Value)
+            if Input:GetFocusedTextBox() ~= mode.Box then mode.Box.Text = tostring(mode.Value) end
         end
     end
 end
@@ -468,12 +490,18 @@ local function statRow(key, y)
         if n and n == n and math.abs(n) < math.huge then
             mode.Value = math.clamp(math.floor(n * 10 + 0.5) / 10, mode.Min, mode.Max)
             if mode.Enabled then applyStat(mode, key) end
+        else
+            statsMessage = "Enter a finite number"
         end
+        mode.Box.Text = tostring(mode.Value)
         refreshStats()
     end
     connect(mode.Button.Activated, function()
-        if mode.Enabled then restoreStat(mode); refreshStats(); refresh("Stats restored")
-        else setValue(mode.Box.Text); applyStat(mode, key) end
+        if mode.Enabled then
+            restoreStat(mode); statsMessage = "Original properties restored"; refreshStats()
+        else
+            setValue(mode.Box.Text); applyStat(mode, key)
+        end
     end)
     connect(mode.Box.FocusLost, function() setValue(mode.Box.Text) end)
     connect(less.Activated, function() setValue(mode.Value - mode.Step) end)
@@ -481,6 +509,41 @@ local function statRow(key, y)
 end
 statRow("Walk", 340)
 statRow("Jump", 384)
+local statsElapsed = 0
+connect(RunService.Heartbeat, function(dt)
+    if closed then return end
+    statsElapsed = statsElapsed + dt
+    if statsElapsed < 0.25 then return end
+    statsElapsed = 0
+    local h = statCharacter()
+    for key, mode in pairs(statModes) do
+        if mode.Enabled then
+            local changed = not h
+            for property, saved in pairs(mode.Saved) do
+                if saved.Object ~= h or not saved.Object.Parent
+                    or math.abs(saved.Object[property] - saved.Last) > 0.01 then changed = true end
+                if key == "Jump" and h and ((h.UseJumpPower and property ~= "JumpPower")
+                    or (not h.UseJumpPower and property ~= "JumpHeight")) then changed = true end
+            end
+            if changed then
+                restoreStat(mode)
+                statsMessage = key .. ": value changed externally; mode OFF"
+            end
+        end
+    end
+    local r = h and h.RootPart
+    local measured = r and (r.AssemblyLinearVelocity * Vector3.new(1, 0, 1)).Magnitude or 0
+    statReadout.Text = h and string.format("WS %.1f | JP %.1f | JH %.1f | %s | move %.1f\n%s",
+        h.WalkSpeed, h.JumpPower, h.JumpHeight, h.UseJumpPower and "power" or "height",
+        measured, statsMessage) or "Waiting for a live character"
+    refreshStats()
+end)
+connect(gui:GetPropertyChangedSignal("AbsoluteSize"), function()
+    panel.Size = UDim2.fromOffset(310, minimized and 40 or math.clamp(gui.AbsoluteSize.Y - 48, 180, 548))
+    local pos = panel.AbsolutePosition
+    panel.Position = UDim2.fromOffset(math.clamp(pos.X, 0, math.max(0, gui.AbsoluteSize.X - 310)),
+        math.clamp(pos.Y, 0, math.max(0, gui.AbsoluteSize.Y - panel.AbsoluteSize.Y)))
+end)
 refreshStats()
 
 refresh("Loaded v" .. CONFIG.Version)
