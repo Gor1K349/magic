@@ -1,7 +1,7 @@
--- zero JJS Movement 0.1.4 | standalone; no builder dependencies.
+-- zero JJS Movement 0.1.5 | standalone; no builder dependencies.
 -- Uses public character physics APIs; target runtime compatibility is unverified.
 local CONFIG = {Speed = 60, MinSpeed = 10, MaxSpeed = 200, Boost = 1.75,
-    GuiName = "ZeroJJSMovement", Version = "0.1.4"}
+    GuiName = "ZeroJJSMovement", Version = "0.1.5"}
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Input = game:GetService("UserInputService")
@@ -20,7 +20,7 @@ local connections, collisions, movers = {}, {}, {}
 local character, humanoid, root, savedHumanoid
 local flying, noclip, closed, focused = false, false, false, true
 local speed = CONFIG.Speed
-local clickTP, tpButton = false, nil
+local clickTP, tpButton, tpPanelButton = false, nil, nil
 local function connect(signal, callback)
     local c = signal:Connect(callback)
     table.insert(connections, c)
@@ -64,13 +64,13 @@ end
 local gui = make("ScreenGui", playerGui, {Name = CONFIG.GuiName,
     ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling})
 local stopEvent = make("BindableEvent", gui, {Name = "Stop"})
-local panel = make("Frame", gui, {Size = UDim2.fromOffset(310, 350),
+local panel = make("Frame", gui, {Size = UDim2.fromOffset(310, 394),
     Position = UDim2.new(0, 24, 0.3, 0), BackgroundColor3 = Color3.fromRGB(24, 27, 35),
     BorderSizePixel = 0, Active = true})
 make("UICorner", panel, {CornerRadius = UDim.new(0, 10)})
 local title = make("TextLabel", panel, {Size = UDim2.new(1, -88, 0, 40),
     Position = UDim2.fromOffset(12, 0), BackgroundTransparency = 1,
-    Text = "zero | JJS Movement", TextColor3 = Color3.fromRGB(235, 240, 255),
+    Text = "zero | JJS v0.1.5", TextColor3 = Color3.fromRGB(235, 240, 255),
     TextSize = 17, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left,
     Active = true})
 local body = make("Frame", panel, {Position = UDim2.fromOffset(12, 46),
@@ -113,6 +113,7 @@ end
 local function reset(message)
     clickTP = false
     if tpButton then tpButton.Text = "Click TP: OFF (Ctrl + click)" end
+    if tpPanelButton then tpPanelButton.Text = "Click TP: OFF (Ctrl + click)" end
     stopFlight()
     noclip = false
     restoreCollisions()
@@ -132,7 +133,7 @@ local minimized = false
 connect(minimize.Activated, function()
     minimized = not minimized
     body.Visible = not minimized
-    panel.Size = UDim2.fromOffset(310, minimized and 40 or 350)
+    panel.Size = UDim2.fromOffset(310, minimized and 40 or 394)
     minimize.Text = minimized and "+" or "-"
 end)
 
@@ -343,10 +344,15 @@ local lastTP = -math.huge
 tpButton = button(gui, "Click TP: OFF (Ctrl + click)", 0, 0, 250, 40)
 tpButton.Position = UDim2.new(1, -266, 0.5, -20)
 tpButton.ZIndex = 10
-connect(tpButton.Activated, function()
+tpPanelButton = button(body, "Click TP: OFF (Ctrl + click)", 0, 296, 286, 36)
+local function toggleClickTP()
     clickTP = not clickTP
-    tpButton.Text = "Click TP: " .. (clickTP and "ON" or "OFF") .. " (Ctrl + click)"
-end)
+    local text = "Click TP: " .. (clickTP and "ON" or "OFF") .. " (Ctrl + click)"
+    tpButton.Text = text
+    tpPanelButton.Text = text
+end
+connect(tpButton.Activated, toggleClickTP)
+connect(tpPanelButton.Activated, toggleClickTP)
 connect(Input.InputBegan, function(input, processed)
     if closed or not clickTP or processed or not focused or Input:GetFocusedTextBox() then return end
     if input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
