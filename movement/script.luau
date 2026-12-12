@@ -1,7 +1,7 @@
--- zero JJS Movement 0.1.1 | standalone; no builder dependencies.
+-- zero JJS Movement 0.1.2 | standalone; no builder dependencies.
 -- Uses public character physics APIs; target runtime compatibility is unverified.
 local CONFIG = {Speed = 60, MinSpeed = 10, MaxSpeed = 200, Boost = 1.75,
-    GuiName = "ZeroJJSMovement", Version = "0.1.1"}
+    GuiName = "ZeroJJSMovement", Version = "0.1.2"}
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Input = game:GetService("UserInputService")
@@ -63,7 +63,7 @@ end
 local gui = make("ScreenGui", playerGui, {Name = CONFIG.GuiName,
     ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling})
 local stopEvent = make("BindableEvent", gui, {Name = "Stop"})
-local panel = make("Frame", gui, {Size = UDim2.fromOffset(310, 310),
+local panel = make("Frame", gui, {Size = UDim2.fromOffset(310, 350),
     Position = UDim2.new(0, 24, 0.3, 0), BackgroundColor3 = Color3.fromRGB(24, 27, 35),
     BorderSizePixel = 0, Active = true})
 make("UICorner", panel, {CornerRadius = UDim.new(0, 10)})
@@ -129,7 +129,7 @@ local minimized = false
 connect(minimize.Activated, function()
     minimized = not minimized
     body.Visible = not minimized
-    panel.Size = UDim2.fromOffset(310, minimized and 40 or 310)
+    panel.Size = UDim2.fromOffset(310, minimized and 40 or 350)
     minimize.Text = minimized and "+" or "-"
 end)
 
@@ -283,6 +283,56 @@ connect(RunService.PreSimulation, function()
         humanoid.AutoRotate = false
     end
 end)
+
+-- NPC ESP: client-visible humanoid models only; players are excluded.
+local espEnabled, espElapsed = false, 0
+local espMarks = {}
+local espFolder = make("Folder", gui, {Name = "NPCMarkers"})
+local espButton = button(body, "NPC ESP: OFF", 0, 252, 286, 36)
+local function clearESP()
+    for model, mark in pairs(espMarks) do mark:Destroy(); espMarks[model] = nil end
+end
+local function npc(model)
+    if not model:IsA("Model") or not model:IsDescendantOf(workspace) then return false end
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p.Character and (model == p.Character or model:IsDescendantOf(p.Character)) then return false end
+    end
+    local h = model:FindFirstChildOfClass("Humanoid")
+    return h and h.Health > 0
+end
+local function scanESP()
+    for model, mark in pairs(espMarks) do
+        if not npc(model) then mark:Destroy(); espMarks[model] = nil end
+    end
+    local count = 0
+    for _ in pairs(espMarks) do count = count + 1 end
+    for _, object in ipairs(workspace:GetDescendants()) do
+        if object:IsA("Humanoid") then
+            local model = object.Parent
+            if model and not espMarks[model] and count < 24 and npc(model) then
+                espMarks[model] = make("Highlight", espFolder, {
+                    Name = "NPC", Adornee = model,
+                    DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+                    FillColor = Color3.fromRGB(255, 170, 40),
+                    OutlineColor = Color3.fromRGB(255, 235, 160),
+                    FillTransparency = 0.65, OutlineTransparency = 0})
+                count = count + 1
+            end
+        end
+    end
+    espButton.Text = "NPC ESP: ON (" .. tostring(count) .. "/24)"
+end
+connect(espButton.Activated, function()
+    espEnabled = not espEnabled
+    espElapsed = 0
+    if espEnabled then scanESP() else clearESP(); espButton.Text = "NPC ESP: OFF" end
+end)
+connect(RunService.Heartbeat, function(dt)
+    if closed or not espEnabled then return end
+    espElapsed = espElapsed + dt
+    if espElapsed >= 1 then espElapsed = 0; scanESP() end
+end)
+
 refresh("Loaded v" .. CONFIG.Version)
 print("[zero JJS Movement] v" .. CONFIG.Version .. " | Place " .. tostring(game.PlaceId)
     .. " / build " .. tostring(game.PlaceVersion) .. " | F: Fly, N: Noclip, RightShift: panel")
