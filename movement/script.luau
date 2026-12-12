@@ -1,7 +1,7 @@
--- zero JJS Movement 0.1.5 | standalone; no builder dependencies.
+-- zero JJS Movement 0.1.6 | standalone; no builder dependencies.
 -- Uses public character physics APIs; target runtime compatibility is unverified.
 local CONFIG = {Speed = 60, MinSpeed = 10, MaxSpeed = 200, Boost = 1.75,
-    GuiName = "ZeroJJSMovement", Version = "0.1.5"}
+    GuiName = "ZeroJJSMovement", Version = "0.1.6"}
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Input = game:GetService("UserInputService")
@@ -26,6 +26,27 @@ local function connect(signal, callback)
     table.insert(connections, c)
     return c
 end
+
+-- Snapshot only properties changed by these controls; do not overwrite newer game changes on cleanup.
+local statModes = {
+    Walk = {Enabled = false, Value = 32, Min = 8, Max = 150, Step = 8, Label = "Walk", Saved = {}},
+    Jump = {Enabled = false, Value = 2, Min = 1, Max = 5, Step = 0.5, Label = "Jump x", Saved = {}},
+}
+local refreshStats = function() end
+local function restoreStat(mode)
+    for property, saved in pairs(mode.Saved) do
+        if saved.Object.Parent and saved.Object[property] == saved.Last then
+            saved.Object[property] = saved.Original
+        end
+    end
+    table.clear(mode.Saved)
+    mode.Enabled = false
+end
+local function restoreStats()
+    for _, mode in pairs(statModes) do restoreStat(mode) end
+    refreshStats()
+end
+
 local function restoreCollisions()
     for part, original in pairs(collisions) do
         if not part.CanCollide then part.CanCollide = original end
@@ -64,13 +85,13 @@ end
 local gui = make("ScreenGui", playerGui, {Name = CONFIG.GuiName,
     ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling})
 local stopEvent = make("BindableEvent", gui, {Name = "Stop"})
-local panel = make("Frame", gui, {Size = UDim2.fromOffset(310, 394),
+local panel = make("Frame", gui, {Size = UDim2.fromOffset(310, 482),
     Position = UDim2.new(0, 24, 0.3, 0), BackgroundColor3 = Color3.fromRGB(24, 27, 35),
     BorderSizePixel = 0, Active = true})
 make("UICorner", panel, {CornerRadius = UDim.new(0, 10)})
 local title = make("TextLabel", panel, {Size = UDim2.new(1, -88, 0, 40),
     Position = UDim2.fromOffset(12, 0), BackgroundTransparency = 1,
-    Text = "zero | JJS v0.1.5", TextColor3 = Color3.fromRGB(235, 240, 255),
+    Text = "zero | JJS v0.1.6", TextColor3 = Color3.fromRGB(235, 240, 255),
     TextSize = 17, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left,
     Active = true})
 local body = make("Frame", panel, {Position = UDim2.fromOffset(12, 46),
@@ -111,6 +132,7 @@ local function refresh(message)
         .. " / build " .. tostring(game.PlaceVersion)
 end
 local function reset(message)
+    restoreStats()
     clickTP = false
     if tpButton then tpButton.Text = "Click TP: OFF (Ctrl + click)" end
     if tpPanelButton then tpPanelButton.Text = "Click TP: OFF (Ctrl + click)" end
@@ -133,7 +155,7 @@ local minimized = false
 connect(minimize.Activated, function()
     minimized = not minimized
     body.Visible = not minimized
-    panel.Size = UDim2.fromOffset(310, minimized and 40 or 394)
+    panel.Size = UDim2.fromOffset(310, minimized and 40 or 482)
     minimize.Text = minimized and "+" or "-"
 end)
 
@@ -242,7 +264,7 @@ connect(RunService.PreSimulation, function()
         character, humanoid, root = current, h, r
     end
     if not ready() then
-        if flying or noclip then reset("Character unavailable; modes reset") end
+        if flying or noclip or statModes.Walk.Enabled or statModes.Jump.Enabled then reset("Character unavailable; modes reset") end
         return
     end
     if (noclip or flying) and humanoid.SeatPart then
@@ -385,6 +407,81 @@ connect(Input.InputBegan, function(input, processed)
     if ok then refresh("TP: local move sent")
     else warn("[zero JJS Movement] TP: " .. tostring(err)); refresh("TP failed; see console") end
 end)
+
+
+-- Apply once per explicit control change; no per-frame enforcement of humanoid stats.
+local function applyStat(mode, key)
+    if not ready() then
+        restoreStat(mode)
+        refreshStats()
+        refresh("Stats: character unavailable")
+        return
+    end
+    local properties = key == "Walk" and {"WalkSpeed"} or {"JumpPower", "JumpHeight"}
+    local ok, err = pcall(function()
+        for _, property in ipairs(properties) do
+            local saved = mode.Saved[property]
+            if not saved then
+                saved = {Object = humanoid, Original = humanoid[property]}
+                mode.Saved[property] = saved
+            end
+            local value = mode.Value
+            if key == "Jump" then
+                value = saved.Original * (property == "JumpPower" and math.sqrt(mode.Value) or mode.Value)
+                if property == "JumpPower" then value = math.min(1000, value) end
+            end
+            humanoid[property] = value
+            saved.Last = humanoid[property]
+        end
+    end)
+    if not ok then
+        restoreStat(mode)
+        warn("[zero JJS Movement] stats: " .. tostring(err))
+        refresh("Stats failed; see console")
+    else
+        mode.Enabled = true
+        refresh("Stats applied locally")
+    end
+    refreshStats()
+end
+refreshStats = function()
+    for _, mode in pairs(statModes) do
+        if mode.Button then
+            mode.Button.Text = mode.Label .. ": " .. (mode.Enabled and "ON" or "OFF")
+            mode.Button.BackgroundColor3 = mode.Enabled and Color3.fromRGB(38, 111, 92)
+                or Color3.fromRGB(48, 54, 69)
+            mode.Box.Text = tostring(mode.Value)
+        end
+    end
+end
+local function statRow(key, y)
+    local mode = statModes[key]
+    mode.Button = button(body, mode.Label .. ": OFF", 0, y, 120, 36)
+    local less = button(body, "-", 126, y, 30, 36)
+    mode.Box = make("TextBox", body, {Position = UDim2.fromOffset(162, y),
+        Size = UDim2.fromOffset(82, 36), BackgroundColor3 = Color3.fromRGB(35, 40, 52),
+        TextColor3 = Color3.fromRGB(240, 243, 255), Text = tostring(mode.Value), TextSize = 15,
+        Font = Enum.Font.Gotham, ClearTextOnFocus = false, BorderSizePixel = 0})
+    local more = button(body, "+", 250, y, 36, 36)
+    local function setValue(value)
+        local n = tonumber(value)
+        if n and n == n and math.abs(n) < math.huge then
+            mode.Value = math.clamp(math.floor(n * 10 + 0.5) / 10, mode.Min, mode.Max)
+            if mode.Enabled then applyStat(mode, key) end
+        end
+        refreshStats()
+    end
+    connect(mode.Button.Activated, function()
+        if mode.Enabled then restoreStat(mode); refreshStats(); refresh("Stats restored")
+        else setValue(mode.Box.Text); applyStat(mode, key) end
+    end)
+    connect(mode.Box.FocusLost, function() setValue(mode.Box.Text) end)
+    connect(less.Activated, function() setValue(mode.Value - mode.Step) end)
+    connect(more.Activated, function() setValue(mode.Value + mode.Step) end)
+end
+statRow("Walk", 340)
+statRow("Jump", 384)
+refreshStats()
 
 refresh("Loaded v" .. CONFIG.Version)
 print("[zero JJS Movement] v" .. CONFIG.Version .. " | Place " .. tostring(game.PlaceId)
