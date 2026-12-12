@@ -12,7 +12,8 @@ local stopped=false;local selected,selectedAt,lastShot=nil,0,-math.huge
 local published={Visible=nil,Target=false,Reason="No target"}
 local rayCount,selectionCount=0,0
 local automatic={Name="No weapon",Speed=0,Gravity=0,Valid=false,Ammo=nil,Reserve=nil,Reason="No weapon reference"}
-local autoText
+local autoText,aimStatus
+local aimRotation
 local ballisticHelper
 local activeDefinition
 local staffOn=false;local manualStaff={}
@@ -233,6 +234,8 @@ local function release()
 end
 function F.Render(dt)
     local cam=workspace.CurrentCamera;if not cam then release();return end
+    local held=F.Aim and U.Held("AimHold")
+    if held and aimRotation then cam.CFrame=CFrame.new(cam.CFrame.Position)*aimRotation else aimRotation=nil end
     local inset=game:GetService("GuiService"):GetGuiInset();layer.Position=UDim2.fromOffset(-inset.X,-inset.Y)
     local center=cam.ViewportSize*.5;local shared=D.CircleRadius()
     selectionElapsed=selectionElapsed+dt
@@ -244,22 +247,29 @@ function F.Render(dt)
     local target=cachedTarget;local nearby=cachedNearby
     if target and (not target.Part.Parent or not target.Model.Parent)then target=nil end
     if target then target.Position=target.Part.Position end
-    info(nearby);skeletons(cam)
     visibleText.Visible=F.Visibility and nearby~=nil
     if nearby then visibleText.Text=nearby.Visible and "VISIBLE"or "NOT VISIBLE";visibleText.TextColor3=nearby.Visible and Color3.fromRGB(80,235,115)or Color3.fromRGB(245,70,70)end
     visibleText.Position=UDim2.fromOffset(center.X-100+F.TextX,center.Y+45+F.TextY);visibleText.TextSize=F.TextSize
     local predicted=target and predict(target.Model,target.Position,cam)
     lead.Visible=F.LeadPoint and predicted~=nil
-    if predicted and F.LeadPoint then local p,on=cam:WorldToViewportPoint(predicted);lead.Visible=on and p.Z>0;lead.Position=UDim2.fromOffset(p.X,p.Y)end
     local targetModel=target and target.Model
     if targetModel~=selected then selected=targetModel;selectedAt=os.clock()end
     published={Target=targetModel~=nil,TargetModel=targetModel and targetModel.Name,Visible=target and target.Visible,
         NearbyVisible=nearby and nearby.Visible,NearbyModel=nearby and nearby.Model.Name,
         Reason=target and "Visible target in FOV"or "No visible target in FOV",PredictionConfigured=F.AutoPrediction and automatic.Valid or F.LeadMs>0 or F.BulletSpeed>0,NotificationSources=notificationSources}
-    if F.Aim and U.Held("AimHold")and target and predicted and os.clock()-selectedAt>=F.Reaction/1000 then
+    local reason=not F.Aim and "Aim OFF"or U.Open and "Menu open: aim paused"or not U.Bindings.AimHold and "Assign the aim hold bind"or not U.Focused and "Game window inactive"or not held and "Hold the assigned aim bind"or not target and "No visible body in FOV"or not predicted and automatic.Reason or "Reaction delay"
+    if held and target and predicted and os.clock()-selectedAt>=F.Reaction/1000 then
         -- Check the predicted path as well; never aim through an obstacle to the lead point.
-        if visible(target.Model,predicted,cam.CFrame.Position)then cam.CFrame=cam.CFrame:Lerp(CFrame.lookAt(cam.CFrame.Position,predicted),1-math.exp(-F.Smooth*dt))end
+        if visible(target.Model,predicted,cam.CFrame.Position)then
+            local desired=CFrame.lookAt(Vector3.zero,predicted-cam.CFrame.Position)
+            aimRotation=(aimRotation or cam.CFrame.Rotation):Lerp(desired,1-math.exp(-F.Smooth*dt))
+            cam.CFrame=CFrame.new(cam.CFrame.Position)*aimRotation;reason="Tracking visible body"
+        else reason="Predicted path is obstructed"end
     end
+    if not target or not predicted then aimRotation=nil end
+    published.AimStatus=reason;if aimStatus then aimStatus.Text=reason end
+    info(nearby);skeletons(cam)
+    if predicted and F.LeadPoint then local p,on=cam:WorldToViewportPoint(predicted);lead.Visible=on and p.Z>0;lead.Position=UDim2.fromOffset(p.X,p.Y)end
     triggerCircle.Visible=F.Trigger and F.IndependentTrigger;triggerCircle.Position=UDim2.fromOffset(center.X,center.Y);triggerCircle.Size=UDim2.fromOffset(F.TriggerFOV*2,F.TriggerFOV*2)
     release()
     local tt=F.Trigger and choose(cam,F.IndependentTrigger and F.TriggerFOV or shared,true)
@@ -305,6 +315,7 @@ U.Action("Aimbot","Camera aim","Target: Head",function(b)F.TargetPart=F.TargetPa
 U.Number("Aimbot","Camera aim","Range (m)",250,5,1000,1,function(n)F.Range=n end,1)
 U.Number("Aimbot","Camera aim","Minimum range (m)",3,0,20,.1,function(n)F.Minimum=n end,1)
 U.Number("Aimbot","Camera aim","Response rate",8,1,40,.1,function(n)F.Smooth=n end,1)
+aimStatus=U.Note("Aimbot","Camera aim","Aim OFF",1)
 U.Number("Aimbot","Prediction","Manual lead (ms)",0,0,500,1,function(n)F.LeadMs=n end,2)
 U.Toggle("Aimbot","Prediction","Automatic weapon profile",true,function(v)F.AutoPrediction=v end,2,"AutoPrediction")
 U.Number("Aimbot","Prediction","Projectile speed (m/s)",0,0,3000,1,function(n)F.BulletSpeed=n end,2)

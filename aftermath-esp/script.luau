@@ -1,6 +1,6 @@
--- zero Aftermath 0.4.1 | public Instance profile: place 112237800564065/build 353.
+-- zero Aftermath 0.4.2 | public Instance profile: place 112237800564065/build 353.
 assert(game.PlaceId==112237800564065,"Aftermath: wrong place")
-local CONFIG={Version="0.4.1",StudsPerMeter=7,Radius=215,GuiName="ZeroAftermathESP"}
+local CONFIG={Version="0.4.2",StudsPerMeter=7,Radius=215,GuiName="ZeroAftermathESP"}
 local P=game:GetService("Players");local Run=game:GetService("RunService");local I=game:GetService("UserInputService")
 local G=game:GetService("GuiService");local me=P.LocalPlayer;assert(me,"Client required")
 local pg=me:WaitForChild("PlayerGui",15);assert(pg,"PlayerGui unavailable")
@@ -61,7 +61,7 @@ end
 U.Panel=M("Frame",D.Gui,{Name="Menu",Size=UDim2.fromOffset(1024,650),Position=UDim2.fromOffset(24,48),
     BackgroundColor3=Color3.fromRGB(10,9,15),BorderSizePixel=2,BorderColor3=accent,Active=true,ZIndex=20})
 local scale=M("UIScale",U.Panel,{Scale=1})
-local title=text(U.Panel,"ZERO / AFTERMATH   |   0.4.1",UDim2.fromOffset(16,0),UDim2.new(1,-140,0,42));title.Active=true
+local title=text(U.Panel,"ZERO / AFTERMATH   |   0.4.2",UDim2.fromOffset(16,0),UDim2.new(1,-140,0,42));title.Active=true
 local close=button(U.Panel,"X",UDim2.new(1,-46,0,8),UDim2.fromOffset(32,26))
 local mini=button(U.Panel,"_",UDim2.new(1,-86,0,8),UDim2.fromOffset(32,26))
 C(close.Activated,D.Unload)
@@ -168,26 +168,33 @@ end
 function U.Note(page,groupName,value,column)
     local p,g=group(page,groupName,column);local t=text(g.Frame,value,UDim2.fromOffset(10,g.Y),UDim2.new(1,-20,0,60));t.TextWrapped=true;t.TextSize=12;grow(p,g,66);return t
 end
-function U.Multi(page,groupName,provider,selected,column)
+function U.Multi(page,groupName,provider,selected,column,onChange)
     local p,g=group(page,groupName,column);local y=g.Y
     local input=M("TextBox",g.Frame,{PlaceholderText="Search item names / IDs",Text="",ClearTextOnFocus=false,
         Position=UDim2.fromOffset(10,y),Size=UDim2.new(1,-20,0,26),Font=Enum.Font.Code,TextSize=13,TextColor3=Color3.new(1,1,1),BackgroundColor3=Color3.fromRGB(9,8,13)})
     local list=M("ScrollingFrame",g.Frame,{Position=UDim2.fromOffset(10,y+32),Size=UDim2.new(1,-20,0,180),ScrollBarThickness=3,
         BackgroundColor3=Color3.fromRGB(9,8,13),BorderSizePixel=1,CanvasSize=UDim2.fromOffset(0,0)})
+    local pool={}
     local function rebuild()
-        for _,x in ipairs(list:GetChildren())do x:Destroy()end
         local n=0;local query=string.lower(input.Text)
         for _,name in ipairs(provider())do if query==""or string.find(string.lower(name),query,1,true)then
-            local item=name;local key=string.lower(name)
-            local b=button(list,(selected[key]and "[x] "or "[ ] ")..name,UDim2.fromOffset(0,n*26),UDim2.new(1,-6,0,24));b.TextXAlignment=Enum.TextXAlignment.Left
-            C(b.Activated,function()selected[key]=not selected[key];b.Text=(selected[key]and "[x] "or "[ ] ")..item end)
-            n=n+1
+            n=n+1;local row=pool[n]
+            if not row then
+                row={};pool[n]=row
+                row.Button=button(list,"",UDim2.fromOffset(0,(n-1)*26),UDim2.new(1,-6,0,24));row.Button.TextXAlignment=Enum.TextXAlignment.Left
+                C(row.Button.Activated,function()
+                    selected[row.Key]=not selected[row.Key]
+                    row.Button.Text=(selected[row.Key]and "[x] "or "[ ] ")..row.Name
+                    if onChange then onChange(row.Key,selected[row.Key])end
+                end)
+            end
+            row.Name=name;row.Key=string.lower(name);row.Button.Visible=true
+            row.Button.Text=(selected[row.Key]and "[x] "or "[ ] ")..name
         end end
+        for index=n+1,#pool do pool[index].Button.Visible=false end
         list.CanvasSize=UDim2.fromOffset(0,n*26)
     end
-    C(input:GetPropertyChangedSignal("Text"),rebuild)
-    grow(p,g,220)
-    U.Action(page,groupName,"Refresh item list",function()rebuild()end,column)
+    C(input:GetPropertyChangedSignal("Text"),rebuild);grow(p,g,220)
     rebuild();return rebuild
 end
 function U.SetOpen(value)
@@ -303,16 +310,21 @@ end
 local manifest,knownNames,selectedNames={}, {}, {}
 local onlySelected=false
 local lootElapsed=0
+local refreshPicker,selectionButton
 local function displayName(x)
     local id=x:GetAttribute("CId")
     return tostring(x:GetAttribute("DisplayName")or x:GetAttribute("ItemName")or manifest[id]or (id and "Item #"..tostring(id))or x.Name)
 end
 local function names()
     knownNames={}
+    for _,name in pairs(manifest)do knownNames[name]=true end
     for _,tag in ipairs({"GROUND_ITEMS","CONTAINERS"})do for _,x in ipairs(Tags:GetTagged(tag))do
         if x:IsDescendantOf(workspace)then knownNames[displayName(x)]=true end
     end end
-    local out={};for name in pairs(knownNames)do table.insert(out,name)end;table.sort(out);return out
+    local seen,out={},{}
+    for name in pairs(knownNames)do local key=string.lower(name);if not seen[key]then seen[key]=true;table.insert(out,name)end end
+    for name,on in pairs(selectedNames)do if on and not seen[name]then seen[name]=true;table.insert(out,name)end end
+    table.sort(out);return out
 end
 -- Public replicated catalog only; no decompilation, hidden tables or remote calls.
 task.spawn(function()
@@ -418,18 +430,21 @@ local function lootUpdate()
     for _,tag in ipairs({"GROUND_ITEMS","CONTAINERS"})do
         for _,x in ipairs(Tags:GetTagged(tag))do
             if x:IsDescendantOf(workspace)then
+                local id=x:GetAttribute("CId")
+                local name=displayName(x);local lower=string.lower(name)
+                -- Reject unselected types before positions, distances, category checks or labels.
+                if not onlySelected or selectedNames[lower]or id and selectedNames["item #"..tostring(id)]then
                 local p,pos=point(x)
                 if p then
                     local cat=tag=="CONTAINERS"and "Containers"or category(x)
-                    local id=x:GetAttribute("CId")
-                    local name=displayName(x);knownNames[name]=true
+                    knownNames[name]=true
                     local dist=(pos-cam.CFrame.Position).Magnitude / D.Units()
                     local n=tonumber(x:GetAttribute("Quantity"))or 1
-                    local lower=string.lower(name)
                     if filters[cat]and dist<=math.min(lootRadius,ranges[cat])and n>=minQuantity
                         and (not onlySelected or selectedNames[lower]or id and selectedNames["item #"..tostring(id)])and (search==""or string.find(lower,search,1,true))and (exclude==""or not string.find(lower,exclude,1,true))then
                         table.insert(candidates,{Object=x,Part=p,Pos=pos,Category=cat,Name=name,Distance=dist,Quantity=n})
                     end
+                end
                 end
             end
         end
@@ -498,7 +513,10 @@ local function lightSet(property,value,active)
 end
 function E.Update()
     lootElapsed=lootElapsed+.15
-    if lootElapsed>=.75 then lootElapsed=0;lootUpdate()end
+    if lootElapsed>=.75 then
+        lootElapsed=0;lootUpdate()
+        if refreshPicker and D.UI.Open and D.UI.Active=="Loot"then refreshPicker()end
+    end
     E.LightUpdate()
 end
 function E.LightUpdate()
@@ -557,8 +575,10 @@ for i,cat in ipairs(categories)do local key=cat
     row(key.." color",function(b)colors[key]=colors[key]%#D.Palette+1;b.Text=key..": "..D.Palette[colors[key]].Name end)
 end
 page,groupName,column="Loot","Specific items",1
-row("Selected items only: OFF",function(b)onlySelected=not onlySelected;b.Text="Selected items only: "..(onlySelected and "ON"or "OFF")end)
-D.UI.Multi("Loot","Specific items",names,selectedNames,1)
+selectionButton=row("Selected items only: OFF",function(b)onlySelected=not onlySelected;b.Text="Selected items only: "..(onlySelected and "ON"or "OFF");lootUpdate()end)
+refreshPicker=D.UI.Multi("Loot","Specific items",names,selectedNames,1,function()
+    onlySelected=true;selectionButton.Text="Selected items only: ON";lootUpdate()
+end)
 E.Sections.World=y
 page,groupName,column="World","Environment",1
 for _,kind in ipairs({"Leaves","Bushes","Zoom","Time","Bright"})do local k=kind
@@ -628,7 +648,8 @@ local stopped=false;local selected,selectedAt,lastShot=nil,0,-math.huge
 local published={Visible=nil,Target=false,Reason="No target"}
 local rayCount,selectionCount=0,0
 local automatic={Name="No weapon",Speed=0,Gravity=0,Valid=false,Ammo=nil,Reserve=nil,Reason="No weapon reference"}
-local autoText
+local autoText,aimStatus
+local aimRotation
 local ballisticHelper
 local activeDefinition
 local staffOn=false;local manualStaff={}
@@ -849,6 +870,8 @@ local function release()
 end
 function F.Render(dt)
     local cam=workspace.CurrentCamera;if not cam then release();return end
+    local held=F.Aim and U.Held("AimHold")
+    if held and aimRotation then cam.CFrame=CFrame.new(cam.CFrame.Position)*aimRotation else aimRotation=nil end
     local inset=game:GetService("GuiService"):GetGuiInset();layer.Position=UDim2.fromOffset(-inset.X,-inset.Y)
     local center=cam.ViewportSize*.5;local shared=D.CircleRadius()
     selectionElapsed=selectionElapsed+dt
@@ -860,22 +883,29 @@ function F.Render(dt)
     local target=cachedTarget;local nearby=cachedNearby
     if target and (not target.Part.Parent or not target.Model.Parent)then target=nil end
     if target then target.Position=target.Part.Position end
-    info(nearby);skeletons(cam)
     visibleText.Visible=F.Visibility and nearby~=nil
     if nearby then visibleText.Text=nearby.Visible and "VISIBLE"or "NOT VISIBLE";visibleText.TextColor3=nearby.Visible and Color3.fromRGB(80,235,115)or Color3.fromRGB(245,70,70)end
     visibleText.Position=UDim2.fromOffset(center.X-100+F.TextX,center.Y+45+F.TextY);visibleText.TextSize=F.TextSize
     local predicted=target and predict(target.Model,target.Position,cam)
     lead.Visible=F.LeadPoint and predicted~=nil
-    if predicted and F.LeadPoint then local p,on=cam:WorldToViewportPoint(predicted);lead.Visible=on and p.Z>0;lead.Position=UDim2.fromOffset(p.X,p.Y)end
     local targetModel=target and target.Model
     if targetModel~=selected then selected=targetModel;selectedAt=os.clock()end
     published={Target=targetModel~=nil,TargetModel=targetModel and targetModel.Name,Visible=target and target.Visible,
         NearbyVisible=nearby and nearby.Visible,NearbyModel=nearby and nearby.Model.Name,
         Reason=target and "Visible target in FOV"or "No visible target in FOV",PredictionConfigured=F.AutoPrediction and automatic.Valid or F.LeadMs>0 or F.BulletSpeed>0,NotificationSources=notificationSources}
-    if F.Aim and U.Held("AimHold")and target and predicted and os.clock()-selectedAt>=F.Reaction/1000 then
+    local reason=not F.Aim and "Aim OFF"or U.Open and "Menu open: aim paused"or not U.Bindings.AimHold and "Assign the aim hold bind"or not U.Focused and "Game window inactive"or not held and "Hold the assigned aim bind"or not target and "No visible body in FOV"or not predicted and automatic.Reason or "Reaction delay"
+    if held and target and predicted and os.clock()-selectedAt>=F.Reaction/1000 then
         -- Check the predicted path as well; never aim through an obstacle to the lead point.
-        if visible(target.Model,predicted,cam.CFrame.Position)then cam.CFrame=cam.CFrame:Lerp(CFrame.lookAt(cam.CFrame.Position,predicted),1-math.exp(-F.Smooth*dt))end
+        if visible(target.Model,predicted,cam.CFrame.Position)then
+            local desired=CFrame.lookAt(Vector3.zero,predicted-cam.CFrame.Position)
+            aimRotation=(aimRotation or cam.CFrame.Rotation):Lerp(desired,1-math.exp(-F.Smooth*dt))
+            cam.CFrame=CFrame.new(cam.CFrame.Position)*aimRotation;reason="Tracking visible body"
+        else reason="Predicted path is obstructed"end
     end
+    if not target or not predicted then aimRotation=nil end
+    published.AimStatus=reason;if aimStatus then aimStatus.Text=reason end
+    info(nearby);skeletons(cam)
+    if predicted and F.LeadPoint then local p,on=cam:WorldToViewportPoint(predicted);lead.Visible=on and p.Z>0;lead.Position=UDim2.fromOffset(p.X,p.Y)end
     triggerCircle.Visible=F.Trigger and F.IndependentTrigger;triggerCircle.Position=UDim2.fromOffset(center.X,center.Y);triggerCircle.Size=UDim2.fromOffset(F.TriggerFOV*2,F.TriggerFOV*2)
     release()
     local tt=F.Trigger and choose(cam,F.IndependentTrigger and F.TriggerFOV or shared,true)
@@ -921,6 +951,7 @@ U.Action("Aimbot","Camera aim","Target: Head",function(b)F.TargetPart=F.TargetPa
 U.Number("Aimbot","Camera aim","Range (m)",250,5,1000,1,function(n)F.Range=n end,1)
 U.Number("Aimbot","Camera aim","Minimum range (m)",3,0,20,.1,function(n)F.Minimum=n end,1)
 U.Number("Aimbot","Camera aim","Response rate",8,1,40,.1,function(n)F.Smooth=n end,1)
+aimStatus=U.Note("Aimbot","Camera aim","Aim OFF",1)
 U.Number("Aimbot","Prediction","Manual lead (ms)",0,0,500,1,function(n)F.LeadMs=n end,2)
 U.Toggle("Aimbot","Prediction","Automatic weapon profile",true,function(v)F.AutoPrediction=v end,2,"AutoPrediction")
 U.Number("Aimbot","Prediction","Projectile speed (m/s)",0,0,3000,1,function(n)F.BulletSpeed=n end,2)
@@ -1169,7 +1200,7 @@ Run:BindToRenderStep(renderName,Enum.RenderPriority.Last.Value+3,function(dt)
     else releaseCursor()end
     local ok,err=pcall(function()
         E.CircleForce=F.Aim or F.Trigger or F.LeadPoint
-        E.Render(marks);E.SceneRender();F.Render(dt)
+        E.SceneRender();F.Render(dt);E.Render(marks)
     end)
     if not ok and tostring(err)~=lastError then lastError=tostring(err);warn("[zero render] "..lastError)end
 end)

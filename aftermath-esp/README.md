@@ -1,4 +1,4 @@
-# Aftermath 0.4.1 — test candidate
+# Aftermath 0.4.2 — test candidate
 
 Тестовая сборка для Place 112237800564065, профиль build 353. Стабильная main/0.3.1 не заменена.
 Сборка: `node aftermath-esp/build.cjs`. Зависимостей npm нет. Готовый файл: script.luau.
@@ -38,7 +38,7 @@ Config / Window содержит масштаб, ширину и высоту. �
 ## Проверки и ограничения
 
 Сборка и синтаксис семи Lua-файлов проверены. В подключённом клиенте ранее подтверждены:
-загрузка 0.4.0/0.4.1, 10 моделей ESP, пустые бинды, JSON round-trip конфигурации,
+загрузка 0.4.0/0.4.2, 10 моделей ESP, пустые бинды, JSON round-trip конфигурации,
 три задачи перехвата и автоматический профиль MP-133 (1000 studs/s, gravity 0, магазин/резерв).
 Пользователь подтвердил появление меню, перемещение и первоначальное масштабирование.
 После последних изменений независимого resize и оптимизации полный игровой регресс ещё не выполнен.
@@ -61,3 +61,10 @@ Silent aim, подмена попаданий и изменение хитбок
 Для событий есть отдельный read-only probe-events.luau (120 секунд, до 1000 записей).
 Он сохраняет отчёт только в локальной файловой области исполнителя. Сессионные отчёты,
 конфиги пользователя, идентификаторы моделей и лицензионные ключи в GitHub не включены.
+
+## 0.4.2 fixes
+
+- Selecting a loot type immediately enables selected-only filtering. The catalog refreshes automatically while Loot is open, preserving row widgets and scroll position; public manifest types remain selectable before spawning.
+- Unselected loot is rejected before spatial checks and label work. Selections persist in configs.
+- Camera smoothing accumulates its rotation across game camera updates; projections follow the updated camera. Aim status explains missing hold bind, menu pause, missing weapon profile, blocked path or missing target.
+- Runtime aim movement still requires a live hold-input check; syntax checks alone do not establish compatibility.

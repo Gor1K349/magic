@@ -16,7 +16,7 @@ end
 U.Panel=M("Frame",D.Gui,{Name="Menu",Size=UDim2.fromOffset(1024,650),Position=UDim2.fromOffset(24,48),
     BackgroundColor3=Color3.fromRGB(10,9,15),BorderSizePixel=2,BorderColor3=accent,Active=true,ZIndex=20})
 local scale=M("UIScale",U.Panel,{Scale=1})
-local title=text(U.Panel,"ZERO / AFTERMATH   |   0.4.1",UDim2.fromOffset(16,0),UDim2.new(1,-140,0,42));title.Active=true
+local title=text(U.Panel,"ZERO / AFTERMATH   |   0.4.2",UDim2.fromOffset(16,0),UDim2.new(1,-140,0,42));title.Active=true
 local close=button(U.Panel,"X",UDim2.new(1,-46,0,8),UDim2.fromOffset(32,26))
 local mini=button(U.Panel,"_",UDim2.new(1,-86,0,8),UDim2.fromOffset(32,26))
 C(close.Activated,D.Unload)
@@ -123,26 +123,33 @@ end
 function U.Note(page,groupName,value,column)
     local p,g=group(page,groupName,column);local t=text(g.Frame,value,UDim2.fromOffset(10,g.Y),UDim2.new(1,-20,0,60));t.TextWrapped=true;t.TextSize=12;grow(p,g,66);return t
 end
-function U.Multi(page,groupName,provider,selected,column)
+function U.Multi(page,groupName,provider,selected,column,onChange)
     local p,g=group(page,groupName,column);local y=g.Y
     local input=M("TextBox",g.Frame,{PlaceholderText="Search item names / IDs",Text="",ClearTextOnFocus=false,
         Position=UDim2.fromOffset(10,y),Size=UDim2.new(1,-20,0,26),Font=Enum.Font.Code,TextSize=13,TextColor3=Color3.new(1,1,1),BackgroundColor3=Color3.fromRGB(9,8,13)})
     local list=M("ScrollingFrame",g.Frame,{Position=UDim2.fromOffset(10,y+32),Size=UDim2.new(1,-20,0,180),ScrollBarThickness=3,
         BackgroundColor3=Color3.fromRGB(9,8,13),BorderSizePixel=1,CanvasSize=UDim2.fromOffset(0,0)})
+    local pool={}
     local function rebuild()
-        for _,x in ipairs(list:GetChildren())do x:Destroy()end
         local n=0;local query=string.lower(input.Text)
         for _,name in ipairs(provider())do if query==""or string.find(string.lower(name),query,1,true)then
-            local item=name;local key=string.lower(name)
-            local b=button(list,(selected[key]and "[x] "or "[ ] ")..name,UDim2.fromOffset(0,n*26),UDim2.new(1,-6,0,24));b.TextXAlignment=Enum.TextXAlignment.Left
-            C(b.Activated,function()selected[key]=not selected[key];b.Text=(selected[key]and "[x] "or "[ ] ")..item end)
-            n=n+1
+            n=n+1;local row=pool[n]
+            if not row then
+                row={};pool[n]=row
+                row.Button=button(list,"",UDim2.fromOffset(0,(n-1)*26),UDim2.new(1,-6,0,24));row.Button.TextXAlignment=Enum.TextXAlignment.Left
+                C(row.Button.Activated,function()
+                    selected[row.Key]=not selected[row.Key]
+                    row.Button.Text=(selected[row.Key]and "[x] "or "[ ] ")..row.Name
+                    if onChange then onChange(row.Key,selected[row.Key])end
+                end)
+            end
+            row.Name=name;row.Key=string.lower(name);row.Button.Visible=true
+            row.Button.Text=(selected[row.Key]and "[x] "or "[ ] ")..name
         end end
+        for index=n+1,#pool do pool[index].Button.Visible=false end
         list.CanvasSize=UDim2.fromOffset(0,n*26)
     end
-    C(input:GetPropertyChangedSignal("Text"),rebuild)
-    grow(p,g,220)
-    U.Action(page,groupName,"Refresh item list",function()rebuild()end,column)
+    C(input:GetPropertyChangedSignal("Text"),rebuild);grow(p,g,220)
     rebuild();return rebuild
 end
 function U.SetOpen(value)

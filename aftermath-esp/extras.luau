@@ -35,16 +35,21 @@ end
 local manifest,knownNames,selectedNames={}, {}, {}
 local onlySelected=false
 local lootElapsed=0
+local refreshPicker,selectionButton
 local function displayName(x)
     local id=x:GetAttribute("CId")
     return tostring(x:GetAttribute("DisplayName")or x:GetAttribute("ItemName")or manifest[id]or (id and "Item #"..tostring(id))or x.Name)
 end
 local function names()
     knownNames={}
+    for _,name in pairs(manifest)do knownNames[name]=true end
     for _,tag in ipairs({"GROUND_ITEMS","CONTAINERS"})do for _,x in ipairs(Tags:GetTagged(tag))do
         if x:IsDescendantOf(workspace)then knownNames[displayName(x)]=true end
     end end
-    local out={};for name in pairs(knownNames)do table.insert(out,name)end;table.sort(out);return out
+    local seen,out={},{}
+    for name in pairs(knownNames)do local key=string.lower(name);if not seen[key]then seen[key]=true;table.insert(out,name)end end
+    for name,on in pairs(selectedNames)do if on and not seen[name]then seen[name]=true;table.insert(out,name)end end
+    table.sort(out);return out
 end
 -- Public replicated catalog only; no decompilation, hidden tables or remote calls.
 task.spawn(function()
@@ -150,18 +155,21 @@ local function lootUpdate()
     for _,tag in ipairs({"GROUND_ITEMS","CONTAINERS"})do
         for _,x in ipairs(Tags:GetTagged(tag))do
             if x:IsDescendantOf(workspace)then
+                local id=x:GetAttribute("CId")
+                local name=displayName(x);local lower=string.lower(name)
+                -- Reject unselected types before positions, distances, category checks or labels.
+                if not onlySelected or selectedNames[lower]or id and selectedNames["item #"..tostring(id)]then
                 local p,pos=point(x)
                 if p then
                     local cat=tag=="CONTAINERS"and "Containers"or category(x)
-                    local id=x:GetAttribute("CId")
-                    local name=displayName(x);knownNames[name]=true
+                    knownNames[name]=true
                     local dist=(pos-cam.CFrame.Position).Magnitude / D.Units()
                     local n=tonumber(x:GetAttribute("Quantity"))or 1
-                    local lower=string.lower(name)
                     if filters[cat]and dist<=math.min(lootRadius,ranges[cat])and n>=minQuantity
                         and (not onlySelected or selectedNames[lower]or id and selectedNames["item #"..tostring(id)])and (search==""or string.find(lower,search,1,true))and (exclude==""or not string.find(lower,exclude,1,true))then
                         table.insert(candidates,{Object=x,Part=p,Pos=pos,Category=cat,Name=name,Distance=dist,Quantity=n})
                     end
+                end
                 end
             end
         end
@@ -230,7 +238,10 @@ local function lightSet(property,value,active)
 end
 function E.Update()
     lootElapsed=lootElapsed+.15
-    if lootElapsed>=.75 then lootElapsed=0;lootUpdate()end
+    if lootElapsed>=.75 then
+        lootElapsed=0;lootUpdate()
+        if refreshPicker and D.UI.Open and D.UI.Active=="Loot"then refreshPicker()end
+    end
     E.LightUpdate()
 end
 function E.LightUpdate()
@@ -289,8 +300,10 @@ for i,cat in ipairs(categories)do local key=cat
     row(key.." color",function(b)colors[key]=colors[key]%#D.Palette+1;b.Text=key..": "..D.Palette[colors[key]].Name end)
 end
 page,groupName,column="Loot","Specific items",1
-row("Selected items only: OFF",function(b)onlySelected=not onlySelected;b.Text="Selected items only: "..(onlySelected and "ON"or "OFF")end)
-D.UI.Multi("Loot","Specific items",names,selectedNames,1)
+selectionButton=row("Selected items only: OFF",function(b)onlySelected=not onlySelected;b.Text="Selected items only: "..(onlySelected and "ON"or "OFF");lootUpdate()end)
+refreshPicker=D.UI.Multi("Loot","Specific items",names,selectedNames,1,function()
+    onlySelected=true;selectionButton.Text="Selected items only: ON";lootUpdate()
+end)
 E.Sections.World=y
 page,groupName,column="World","Environment",1
 for _,kind in ipairs({"Leaves","Bushes","Zoom","Time","Bright"})do local k=kind

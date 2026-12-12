@@ -1,6 +1,6 @@
--- zero Aftermath 0.4.1 | public Instance profile: place 112237800564065/build 353.
+-- zero Aftermath 0.4.2 | public Instance profile: place 112237800564065/build 353.
 assert(game.PlaceId==112237800564065,"Aftermath: wrong place")
-local CONFIG={Version="0.4.1",StudsPerMeter=7,Radius=215,GuiName="ZeroAftermathESP"}
+local CONFIG={Version="0.4.2",StudsPerMeter=7,Radius=215,GuiName="ZeroAftermathESP"}
 local P=game:GetService("Players");local Run=game:GetService("RunService");local I=game:GetService("UserInputService")
 local G=game:GetService("GuiService");local me=P.LocalPlayer;assert(me,"Client required")
 local pg=me:WaitForChild("PlayerGui",15);assert(pg,"PlayerGui unavailable")
@@ -148,7 +148,7 @@ Run:BindToRenderStep(renderName,Enum.RenderPriority.Last.Value+3,function(dt)
     else releaseCursor()end
     local ok,err=pcall(function()
         E.CircleForce=F.Aim or F.Trigger or F.LeadPoint
-        E.Render(marks);E.SceneRender();F.Render(dt)
+        E.SceneRender();F.Render(dt);E.Render(marks)
     end)
     if not ok and tostring(err)~=lastError then lastError=tostring(err);warn("[zero render] "..lastError)end
 end)
