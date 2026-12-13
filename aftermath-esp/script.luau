@@ -1,6 +1,6 @@
--- zero Aftermath 0.4.8 | public Instance profile: place 112237800564065/build 353.
+-- zero Aftermath 0.4.9 | public Instance profile: place 112237800564065/build 353.
 assert(game.PlaceId==112237800564065,"Aftermath: wrong place")
-local CONFIG={Version="0.4.8",StudsPerMeter=7,Radius=5000,GuiName="ZeroAftermathESP"}
+local CONFIG={Version="0.4.9",StudsPerMeter=7,Radius=5000,GuiName="ZeroAftermathESP"}
 local P=game:GetService("Players");local Run=game:GetService("RunService");local I=game:GetService("UserInputService")
 local G=game:GetService("GuiService");local me=P.LocalPlayer;assert(me,"Client required")
 local pg=me:WaitForChild("PlayerGui",15);assert(pg,"PlayerGui unavailable")
@@ -65,7 +65,7 @@ end
 U.Panel=M("Frame",D.Gui,{Name="Menu",Size=UDim2.fromOffset(1024,650),Position=UDim2.fromOffset(24,48),
     BackgroundColor3=Color3.fromRGB(10,9,15),BorderSizePixel=2,BorderColor3=accent,Active=true,ZIndex=20})
 local scale=M("UIScale",U.Panel,{Scale=1})
-local title=text(U.Panel,"ZERO / AFTERMATH   |   0.4.8",UDim2.fromOffset(16,0),UDim2.new(1,-140,0,42));title.Active=true
+local title=text(U.Panel,"ZERO / AFTERMATH   |   0.4.9",UDim2.fromOffset(16,0),UDim2.new(1,-140,0,42));title.Active=true
 local close=button(U.Panel,"X",UDim2.new(1,-46,0,8),UDim2.fromOffset(32,26))
 local mini=button(U.Panel,"_",UDim2.new(1,-86,0,8),UDim2.fromOffset(32,26))
 C(close.Activated,D.Unload)
@@ -826,7 +826,7 @@ local function rayParams()
 end
 local F={Aim=false,Trigger=false,MouseAim=type(mousemoverel)=="function",InputGain=1,LeadPoint=false,Skeleton=false,Info=false,Visibility=true,Cars=false,AutoPrediction=true,Scanner=false,ScannerX=20,ScannerY=300,ScannerRange=500,
     Smooth=8,VelocityResponse=8,LeadMs=0,BulletSpeed=0,Drop=0,Reaction=120,TriggerDelay=160,
-    Range=250,Minimum=0,InfoFOV=180,TextSize=14,TextX=0,TextY=0,TargetPart="Head",IndependentTrigger=false,TriggerFOV=35,
+    Range=250,Minimum=0,InfoFOV=180,TextSize=14,TextX=0,TextY=0,TargetPart="Head",TriggerMode="Crosshair",TriggerFOV=35,SyncTolerance=4,
     InfoX=24,InfoY=120,WeaponChams=false,WeaponAlpha=0,WeaponMaterial=false,WeaponColor=2,CarRange=500}
 local samples,lines,cars,weaponSaved={},{},{},{}
 local stopped=false;local selected,selectedAt,lastShot=nil,0,-math.huge
@@ -1035,9 +1035,47 @@ local function choose(cam,radius,needVisible,maxRange)
     end
     return best
 end
+local function validateAimTarget(cam,target,radius)
+    if not target or not target.Model.Parent then return nil end
+    local h,r=rig(target.Model)
+    if not h or F.IsSelf(target.Model)or owner(target.Model)==me then return nil end
+    local part=F.TargetPart=="Head"and h or target.Model:FindFirstChild("UpperTorso")or r
+    local distance=(r.Position-cam.CFrame.Position).Magnitude/D.Units()
+    if distance<F.Minimum or distance>F.Range or not F.InFOV(cam,part.Position,radius)or not visible(target.Model,part.Position,cam.CFrame.Position)then return nil end
+    target.Part=part;target.Position=part.Position;target.Distance=distance;target.Visible=true
+    return target
+end
 function F.InFOV(cam,position,radius)
     local p,on=cam:WorldToViewportPoint(position)
     return on and p.Z>0 and (Vector2.new(p.X,p.Y)-cam.ViewportSize*.5).Magnitude<=radius
+end
+local BODY_PARTS={"Head","UpperTorso","LowerTorso","LeftUpperArm","LeftLowerArm","LeftHand","RightUpperArm","RightLowerArm","RightHand","LeftUpperLeg","LeftLowerLeg","LeftFoot","RightUpperLeg","RightLowerLeg","RightFoot"}
+function F.PartInFOV(cam,part,radius)
+    local center=cam.ViewportSize*.5;local x0,y0,x1,y1=math.huge,math.huge,-math.huge,-math.huge
+    local half=part.Size*.5
+    for _,x in ipairs({-1,1})do for _,y in ipairs({-1,1})do for _,z in ipairs({-1,1})do
+        local p=cam:WorldToViewportPoint(part.CFrame:PointToWorldSpace(Vector3.new(half.X*x,half.Y*y,half.Z*z)))
+        if p.Z>0 then x0=math.min(x0,p.X);y0=math.min(y0,p.Y);x1=math.max(x1,p.X);y1=math.max(y1,p.Y)end
+    end end end
+    if x0==math.huge or x1<0 or y1<0 or x0>cam.ViewportSize.X or y0>cam.ViewportSize.Y then return false end
+    return (Vector2.new(math.clamp(center.X,x0,x1),math.clamp(center.Y,y0,y1))-center).Magnitude<=radius
+end
+local function bodyInFOV(cam,radius)
+    local best,bestScore
+    for model in pairs(samples)do
+        if rig(model)and not F.IsSelf(model)and owner(model)~=me then
+            for _,name in ipairs(BODY_PARTS)do local part=model:FindFirstChild(name)
+                if part and part:IsA("BasePart")then
+                    local distance=(part.Position-cam.CFrame.Position).Magnitude/D.Units()
+                    if distance>=F.Minimum and distance<=F.Range and F.PartInFOV(cam,part,radius)and visible(model,part.Position,cam.CFrame.Position)then
+                        local p=cam:WorldToViewportPoint(part.Position);local score=(Vector2.new(p.X,p.Y)-cam.ViewportSize*.5).Magnitude
+                        if not bestScore or score<bestScore then bestScore=score;best={Model=model,Part=part,Position=part.Position,Distance=distance,Visible=true}end
+                    end
+                end
+            end
+        end
+    end
+    return best
 end
 local function pauseReason()
     if not RAY_PROFILE.Ready then return RAY_PROFILE.Reason end
@@ -1196,15 +1234,13 @@ function F.Render(dt)
     selectionElapsed=selectionElapsed+dt
     if selectionElapsed>=.075 then
         selectionElapsed=0
-        cachedTarget=(F.Aim or F.Trigger or F.LeadPoint)and choose(cam,shared,true)or nil
+        cachedTarget=(F.Aim or F.TriggerMode=="Aim"and F.Trigger or F.LeadPoint)and (validateAimTarget(cam,cachedTarget,shared)or choose(cam,shared,true))or nil
         cachedNearby=(F.Info or F.Visibility)and choose(cam,F.InfoFOV,false)or nil
         cachedVisibility=F.Visibility and choose(cam,cam.ViewportSize.Magnitude,false,D.VisibilityRange and D.VisibilityRange()or F.Range)or nil
-        cachedTrigger=F.Trigger and F.IndependentTrigger and activated("TriggerHold")and choose(cam,F.TriggerFOV,true)or nil
+        cachedTrigger=F.Trigger and F.TriggerMode=="FOV"and activated("TriggerHold")and bodyInFOV(cam,F.TriggerFOV)or nil
     end
-    local target=cachedTarget;local nearby=cachedNearby
-    if target and (not target.Part.Parent or not target.Model.Parent)then target=nil end
-    if target then target.Position=target.Part.Position end
-    if target and (not F.InFOV(cam,target.Position,shared)or not visible(target.Model,target.Position,cam.CFrame.Position))then target=nil;cachedTarget=nil end
+    local target=validateAimTarget(cam,cachedTarget,shared);local nearby=cachedNearby
+    if not target then cachedTarget=nil end
     local visibilityTarget=cachedVisibility
     if visibilityTarget and (not visibilityTarget.Model.Parent or not visibilityTarget.Part.Parent)then visibilityTarget=nil end
     visibleText.Visible=F.Visibility
@@ -1248,14 +1284,26 @@ function F.Render(dt)
     published.VisibilityStatus=visibleText.Text;published.VisibilityModel=visibilityTarget and visibilityTarget.Model.Name
     info(nearby);skeletons(cam)
     if ballistic and F.LeadPoint then local p,on=cam:WorldToViewportPoint(ballistic);lead.Visible=on and p.Z>0;lead.Position=UDim2.fromOffset(p.X,p.Y)end
-    triggerCircle.Visible=F.Trigger and F.IndependentTrigger;triggerCircle.Position=UDim2.fromOffset(center.X,center.Y);triggerCircle.Size=UDim2.fromOffset(F.TriggerFOV*2,F.TriggerFOV*2)
+    triggerCircle.Visible=F.Trigger and F.TriggerMode=="FOV";triggerCircle.Position=UDim2.fromOffset(center.X,center.Y);triggerCircle.Size=UDim2.fromOffset(F.TriggerFOV*2,F.TriggerFOV*2)
     local triggerActive=F.Trigger and activated("TriggerHold")
     local now=os.clock()
     if pressed and (now>=releaseAt or not triggerActive)then release()end
-    local tt,triggerHit
-    if triggerActive then tt,triggerHit=crosshairTarget(cam)end
+    local tt,triggerHit,modeReason
+    if triggerActive then
+        if F.TriggerMode=="Aim"then
+            if not held then modeReason="Sync: aim is inactive"
+            elseif not target or not predicted then modeReason="Sync: no aim target"
+            elseif now-selectedAt<F.Reaction/1000 then modeReason="Sync: reaction delay"
+            elseif not F.InFOV(cam,predicted,F.SyncTolerance)then modeReason="Sync: waiting for aim alignment"
+            else tt=target end
+        elseif F.TriggerMode=="FOV"then
+            tt=cachedTrigger
+            if tt and (not tt.Part.Parent or not tt.Model.Parent or not F.PartInFOV(cam,tt.Part,F.TriggerFOV)or not visible(tt.Model,tt.Part.Position,cam.CFrame.Position))then tt=nil end
+            if not tt then modeReason="No visible body in trigger FOV"end
+        else tt,triggerHit=crosshairTarget(cam)end
+    end
     local status=not F.Trigger and "Trigger OFF"or pauseReason()or not triggerActive and "Hold the assigned trigger bind"
-        or not tt and "Crosshair is not on a visible body"or automatic.Reloading and "Reloading"
+        or modeReason or not tt and "Crosshair is not on a visible body"or automatic.Reloading and "Reloading"
         or automatic.Ammo~=nil and automatic.Ammo<=0 and "Magazine empty"
         or now-lastShot<F.TriggerDelay/1000 and "Click interval"or "Ready"
     if status=="Ready"and not pressed then
@@ -1269,6 +1317,7 @@ function F.Render(dt)
         else inputError=tostring(err);status=inputError end
     end
     published.TriggerStatus=status;published.TriggerTarget=tt and tt.Model.Name
+    published.TriggerMode=F.TriggerMode
     published.TriggerPart=tt and tt.Part.Name
     published.TriggerRayHit=triggerHit and triggerHit.Instance:GetFullName()
     published.TriggerRayDistance=triggerHit and triggerHit.Distance
@@ -1297,13 +1346,15 @@ function F.Import(data)
     end end
     local limits={InputGain={.05,5},Smooth={1,40},VelocityResponse={1,40},LeadMs={0,500},BulletSpeed={0,3000},Drop={0,100},Reaction={0,1000},TriggerDelay={60,1500},
         Range={5,5000},Minimum={0,20},InfoFOV={10,500},TextSize={10,30},TextX={-800,800},TextY={-600,600},InfoX={0,2000},InfoY={0,1200},ScannerX={0,3000},ScannerY={0,2000},ScannerRange={5,5000},
-        TriggerFOV={1,600},WeaponAlpha={0,.9},WeaponColor={1,#D.Palette},CarRange={5,1000}}
+        TriggerFOV={1,600},SyncTolerance={1,30},WeaponAlpha={0,.9},WeaponColor={1,#D.Palette},CarRange={5,1000}}
     for k,bounds in pairs(limits)do F[k]=math.clamp(F[k],bounds[1],bounds[2])end
     F.WeaponColor=math.floor(F.WeaponColor)
     if F.TargetPart~="Head"and F.TargetPart~="UpperTorso"then F.TargetPart="Head"end
+    if F.TriggerMode~="Crosshair"and F.TriggerMode~="FOV"and F.TriggerMode~="Aim"then F.TriggerMode="Crosshair"end
+    if U.Controls.TriggerMode and U.Controls.TriggerMode.Set then U.Controls.TriggerMode.Set(F.TriggerMode)end
     if type(data.StaffIds)=="table"then table.clear(manualStaff);for _,id in ipairs(data.StaffIds)do if type(id)=="number"and id>0 then manualStaff[id]=true end end end
     if type(data.RarityFilters)=="table"then for k,v in pairs(data.RarityFilters)do if rarityFilters[k]~=nil and type(v)=="boolean"then rarityFilters[k]=v end end end
-    release()
+    release();cachedTrigger=nil;selectionElapsed=1
 end
 function F.Cleanup()stopped=true;release();F.WeaponChams=false;weaponChams();layer:Destroy();for _,b in pairs(cars)do b:Destroy()end end
 U.HoldIds.AimHold=true;U.HoldIds.TriggerHold=true
@@ -1328,10 +1379,23 @@ U.Note("Aimbot","Data limits","Auto uses the game's GetBulletSpeed/GetBulletGrav
 U.Toggle("Triggerbot","Trigger","Enable visible trigger",false,function(v)F.Trigger=v end,1,"TriggerHold")
 U.Note("Triggerbot","Trigger","Full body: head, torso, arms, hands, legs and feet. Independent of the aimbot Target setting; crosshair must intersect the body.",1)
 triggerStatus=U.Note("Triggerbot","Trigger","Trigger OFF",1)
-U.Toggle("Triggerbot","Trigger","Separate FOV",false,function(v)F.IndependentTrigger=v end,1,"TriggerFOVMode")
+local triggerModes={"Crosshair","FOV","Aim"}
+local modeNames={Crosshair="Under crosshair",FOV="Fire on FOV entry",Aim="Sync with aimbot"}
+local modeButton
+local function setTriggerMode(mode)
+    if not modeNames[mode]then return end
+    release();cachedTrigger=nil;selectionElapsed=1;F.TriggerMode=mode
+    if modeButton then modeButton.Text="Mode: "..modeNames[mode]end
+end
+modeButton=U.Action("Triggerbot","Trigger","Mode: Under crosshair",function()
+    local index=table.find(triggerModes,F.TriggerMode)or 1;setTriggerMode(triggerModes[index%#triggerModes+1])
+end,1,"TriggerMode")
+U.Controls.TriggerMode.Set=setTriggerMode;U.Controls.TriggerMode.Get=function()return F.TriggerMode end
 U.Number("Triggerbot","Trigger","Trigger FOV (px)",35,1,600,1,function(n)F.TriggerFOV=n end,1)
+U.Number("Triggerbot","Trigger","Sync alignment (px)",4,1,30,1,function(n)F.SyncTolerance=n end,1,"SyncTolerance")
 U.Number("Triggerbot","Trigger","Click interval (ms)",160,60,1500,1,function(n)F.TriggerDelay=n end,1)
-U.Note("Triggerbot","Checks","Assigned trigger bind = hold to fire; [none] = automatic while enabled. Independent of the aim bind. Click the bind and press Esc to clear it. Paused in menus or with free cursor; crosshair must hit a visible body.",2)
+U.Note("Triggerbot","Checks","Assigned trigger bind = hold to fire; [none] = automatic while enabled. Independent of the aim bind. Click the bind and press Esc to clear it. Paused in menus or with free cursor.",2)
+U.Note("Triggerbot","Checks","Under crosshair: any body part under the center ray. FOV entry: fires immediately when a visible body part enters the circle, without aiming. Sync: uses the aim target and waits for alignment with its predicted aim point.",2)
 U.Toggle("Visuals","Skeleton / info","Simple skeletons",false,function(v)F.Skeleton=v end,2,"Skeleton")
 U.Toggle("Visuals","Skeleton / info","Visibility text",true,function(v)F.Visibility=v end,2,"Visibility")
 U.Toggle("Visuals","Skeleton / info","Target information",false,function(v)F.Info=v end,2,"Info")

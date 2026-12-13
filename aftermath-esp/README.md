@@ -1,9 +1,17 @@
-# Aftermath 0.4.8 - test candidate
+# Aftermath 0.4.9 - test candidate
 
 Target: Roblox place 112237800564065, observed build 353. Stable main and the JJS scripts are unchanged.
 
 Build: `node aftermath-esp/build.cjs` (Node.js; no npm dependencies). Generated standalone entry: `aftermath-esp/script.luau`. Sources: main, ui, extras, inventory, targeting, configs. probe-events is a separate bounded diagnostic capture.
 
+
+## 0.4.9 trigger modes and aim target retention
+
+Triggerbot / Mode cycles between Under crosshair, Fire on FOV entry and Sync with aimbot. Under crosshair requires an actual body hit. FOV entry fires when any visible body part's projected bounds enter its independent circle, without moving the aim. Sync requires enabled/held aim, the same target and alignment to the shared predicted aim point within Sync alignment (px). Sync accepts a valid lead point even when the current body is no longer under the center ray. Each mode retains trigger's independent hold binding, ammunition, reload, timing and pause checks. Legacy configs default to Under crosshair.
+
+Aim retains its selected model while that model remains visible, in range and inside the aim FOV. Nearby candidates no longer repeatedly restart the reaction delay by replacing a still-valid target. Position, target part, identity, distance and occlusion are revalidated every render.
+
+An actual mouse-input test using a temporary AntiClipGroup target and the unmodified game camera measured approximately 66 to 38 px residual error on gain 1 versus approximately 66 to 1 px on gain 5 after 1.2 seconds in that session. User settings were restored; gain 5 remains appropriate for that tested setup. This is a local stationary-target observation, not a moving-player combat pass. Isolated tests cover all trigger modes, limb FOV entry, sync lead alignment, wall rejection, invalid modes and target retention/switching.
 
 ## 0.4.8 character-ray collision profile and obstructed-lead fallback
 
