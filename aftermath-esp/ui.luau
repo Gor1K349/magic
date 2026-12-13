@@ -18,7 +18,7 @@ end
 U.Panel=M("Frame",D.Gui,{Name="Menu",Size=UDim2.fromOffset(1024,650),Position=UDim2.fromOffset(24,48),
     BackgroundColor3=Color3.fromRGB(10,9,15),BorderSizePixel=2,BorderColor3=accent,Active=true,ZIndex=20})
 local scale=M("UIScale",U.Panel,{Scale=1})
-local title=text(U.Panel,"ZERO / AFTERMATH   |   0.4.4",UDim2.fromOffset(16,0),UDim2.new(1,-140,0,42));title.Active=true
+local title=text(U.Panel,"ZERO / AFTERMATH   |   0.4.5",UDim2.fromOffset(16,0),UDim2.new(1,-140,0,42));title.Active=true
 local close=button(U.Panel,"X",UDim2.new(1,-46,0,8),UDim2.fromOffset(32,26))
 local mini=button(U.Panel,"_",UDim2.new(1,-86,0,8),UDim2.fromOffset(32,26))
 C(close.Activated,D.Unload)

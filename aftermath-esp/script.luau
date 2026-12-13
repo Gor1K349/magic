@@ -1,6 +1,6 @@
--- zero Aftermath 0.4.4 | public Instance profile: place 112237800564065/build 353.
+-- zero Aftermath 0.4.5 | public Instance profile: place 112237800564065/build 353.
 assert(game.PlaceId==112237800564065,"Aftermath: wrong place")
-local CONFIG={Version="0.4.4",StudsPerMeter=7,Radius=5000,GuiName="ZeroAftermathESP"}
+local CONFIG={Version="0.4.5",StudsPerMeter=7,Radius=5000,GuiName="ZeroAftermathESP"}
 local P=game:GetService("Players");local Run=game:GetService("RunService");local I=game:GetService("UserInputService")
 local G=game:GetService("GuiService");local me=P.LocalPlayer;assert(me,"Client required")
 local pg=me:WaitForChild("PlayerGui",15);assert(pg,"PlayerGui unavailable")
@@ -65,7 +65,7 @@ end
 U.Panel=M("Frame",D.Gui,{Name="Menu",Size=UDim2.fromOffset(1024,650),Position=UDim2.fromOffset(24,48),
     BackgroundColor3=Color3.fromRGB(10,9,15),BorderSizePixel=2,BorderColor3=accent,Active=true,ZIndex=20})
 local scale=M("UIScale",U.Panel,{Scale=1})
-local title=text(U.Panel,"ZERO / AFTERMATH   |   0.4.4",UDim2.fromOffset(16,0),UDim2.new(1,-140,0,42));title.Active=true
+local title=text(U.Panel,"ZERO / AFTERMATH   |   0.4.5",UDim2.fromOffset(16,0),UDim2.new(1,-140,0,42));title.Active=true
 local close=button(U.Panel,"X",UDim2.new(1,-46,0,8),UDim2.fromOffset(32,26))
 local mini=button(U.Panel,"_",UDim2.new(1,-86,0,8),UDim2.fromOffset(32,26))
 C(close.Activated,D.Unload)
@@ -357,7 +357,7 @@ local filters,colors,ranges={}, {}, {}
 for i,k in ipairs(categories)do filters[k]=true;colors[k]=i%4+1;ranges[k]=75 end
 local lootMarks,boxes={},{}
 local tracerFrames={}
-E.Tracers=false;E.TracerCount=3;E.TracerColor=Color3.fromRGB(180,100,255)
+E.Tracers=false;E.TracerMode="Crosshair";E.TracerColor=Color3.fromRGB(180,100,255)
 local y=350
 E.Sections={Characters=0}
 local page,groupName,column="Visuals","Character appearance",1
@@ -450,19 +450,26 @@ function E.Render(marks)
     local inset=GuiService:GetGuiInset();overlay.Position=UDim2.fromOffset(-inset.X,-inset.Y)
     circle.Visible=circleOn or E.CircleForce==true;circle.Position=UDim2.fromOffset(cam.ViewportSize.X/2,cam.ViewportSize.Y/2)
     circle.Size=UDim2.fromOffset(circleRadius*2,circleRadius*2);circleStroke.Color=E.FOVColor or D.Color()
-    local nearest={}
-    if E.Tracers then for model,mark in pairs(marks)do table.insert(nearest,{Model=model,Distance=mark.Distance or math.huge})end;table.sort(nearest,function(a,b)return a.Distance<b.Distance end)end
-    for index=1,math.max(#tracerFrames,math.min(#nearest,E.TracerCount))do
-        local line=tracerFrames[index]
-        if not line then line=M("Frame",overlay,{Name="PlayerTracer",BorderSizePixel=0,AnchorPoint=Vector2.new(.5,.5),Visible=false});tracerFrames[index]=line end
-        line.Visible=false
-        local entry=index<=E.TracerCount and nearest[index]
-        local head=entry and entry.Model:FindFirstChild("Head")
-        if head then local p,on=cam:WorldToViewportPoint(head.Position);if on and p.Z>0 then
-            local origin=cam.ViewportSize*.5;local endpoint=Vector2.new(p.X,p.Y);local delta=endpoint-origin
-            line.Position=UDim2.fromOffset((origin.X+endpoint.X)/2,(origin.Y+endpoint.Y)/2);line.Size=UDim2.fromOffset(delta.Magnitude,1)
-            line.Rotation=math.deg(math.atan2(delta.Y,delta.X));line.BackgroundColor3=E.TracerColor;line.Visible=true
-        end end
+    local origin=cam.ViewportSize*.5
+    local endpoint,bestScore
+    if E.Tracers then for model,mark in pairs(marks)do
+        local head=model:FindFirstChild("Head")
+        if head and head:IsA("BasePart")then
+            local p,on=cam:WorldToViewportPoint(head.Position)
+            if on and p.Z>0 then
+                local point=Vector2.new(p.X,p.Y)
+                local score=E.TracerMode=="Nearest"and (mark.Distance or math.huge)or (point-origin).Magnitude
+                if not bestScore or score<bestScore then endpoint=point;bestScore=score end
+            end
+        end
+    end end
+    local line=tracerFrames[1]
+    if not line then line=M("Frame",overlay,{Name="PlayerTracer",BorderSizePixel=0,AnchorPoint=Vector2.new(.5,.5),Visible=false});tracerFrames[1]=line end
+    line.Visible=endpoint~=nil
+    if endpoint then
+        local delta=endpoint-origin
+        line.Position=UDim2.fromOffset((origin.X+endpoint.X)/2,(origin.Y+endpoint.Y)/2);line.Size=UDim2.fromOffset(delta.Magnitude,1)
+        line.Rotation=math.deg(math.atan2(delta.Y,delta.X));line.BackgroundColor3=E.TracerColor
     end
     for model,b in pairs(boxes)do if not marks[model]then b:Destroy();boxes[model]=nil end end
     for model in pairs(marks)do
@@ -634,7 +641,7 @@ page,groupName,column="Config","Units",1
 numberRow("Studs per meter",D.Units(),1,20,function(n)D.SetUnits(n)end)
 page,groupName,column="Visuals","Character appearance",1
  D.UI.Toggle("Visuals","Tracers","Lines from crosshair",false,function(v)E.Tracers=v end,2,"Tracers")
- D.UI.Number("Visuals","Tracers","Nearest players",3,1,12,1,function(v)E.TracerCount=v end,2,"TracerCount")
+ D.UI.Toggle("Visuals","Tracers","Nearest by distance (OFF = crosshair)",false,function(v)E.TracerMode=v and "Nearest"or "Crosshair"end,2,"TracerNearest")
  D.UI.Color("Visuals","Tracers","Line color #RRGGBB","#B464FF",function(v)E.TracerColor=v end,2,"TracerTint")
 numberRow("Character text size",14,10,30,function(n)E.Action("TextSize",n)end)
 page,groupName,column="Aimbot","Selection FOV",3
@@ -688,7 +695,7 @@ function E.Cleanup()
     overlay:Destroy()
 end
 function E.Export()
-    return {TextSize=E.TextSize,BoxStyle=E.BoxStyle,Fill=E.Fill,FillAlpha=E.FillAlpha,OutlineAlpha=E.OutlineAlpha,HP=E.HP,TextX=E.TextX or 0,TextY=E.TextY or 0,
+    return {Tracers=E.Tracers,TracerMode=E.TracerMode,TextSize=E.TextSize,BoxStyle=E.BoxStyle,Fill=E.Fill,FillAlpha=E.FillAlpha,OutlineAlpha=E.OutlineAlpha,HP=E.HP,TextX=E.TextX or 0,TextY=E.TextY or 0,
         Modes=modes,FOV=fov,Clock=clock,Loot=lootOn,LootRadius=lootRadius,LootText=lootText,LootLimit=lootLimit,Search=search,Exclude=exclude,MinimumQuantity=minQuantity,
         Filters=filters,Colors=colors,Ranges=ranges,Selected=selectedNames,OnlySelected=onlySelected,Circle=circleOn,CircleRadius=circleRadius,LootX=lootX,LootY=lootY}
 end
@@ -698,6 +705,8 @@ function E.Import(data)
     E.TextSize=number("TextSize",10,30,E.TextSize);E.BoxStyle=math.floor(number("BoxStyle",0,2,E.BoxStyle))
     E.FillAlpha=number("FillAlpha",0,1,E.FillAlpha);E.OutlineAlpha=number("OutlineAlpha",0,1,E.OutlineAlpha)
     E.TextX=number("TextX",-500,500,0);E.TextY=number("TextY",-500,500,0)
+    if type(data.Tracers)=="boolean"then E.Tracers=data.Tracers end
+    if data.TracerMode=="Crosshair"or data.TracerMode=="Nearest"then E.TracerMode=data.TracerMode end
     if type(data.Fill)=="boolean"then E.Fill=data.Fill end;if type(data.HP)=="boolean"then E.HP=data.HP end
     if type(data.Loot)=="boolean"then lootOn=data.Loot end
     if type(data.OnlySelected)=="boolean"then onlySelected=data.OnlySelected end
@@ -799,7 +808,7 @@ return function(D)
 local M,C,U=D.Make,D.Connect,D.UI
 local P=game:GetService("Players");local I=game:GetService("UserInputService")
 local me=P.LocalPlayer
-local F={Aim=false,Trigger=false,LeadPoint=false,Skeleton=false,Info=false,Visibility=false,Cars=false,AutoPrediction=true,RequireHold=false,Scanner=false,ScannerX=20,ScannerY=300,ScannerRange=500,
+local F={Aim=false,Trigger=false,MouseAim=type(mousemoverel)=="function",InputGain=1,LeadPoint=false,Skeleton=false,Info=false,Visibility=false,Cars=false,AutoPrediction=true,RequireHold=false,Scanner=false,ScannerX=20,ScannerY=300,ScannerRange=500,
     Smooth=8,VelocityResponse=8,LeadMs=0,BulletSpeed=0,Drop=0,Reaction=120,TriggerDelay=160,
     Range=250,Minimum=0,InfoFOV=180,TextSize=14,TextX=0,TextY=0,TargetPart="Head",IndependentTrigger=false,TriggerFOV=35,
     InfoX=24,InfoY=120,WeaponChams=false,WeaponAlpha=0,WeaponMaterial=false,WeaponColor=2,CarRange=500}
@@ -811,6 +820,7 @@ local automatic={Name="No weapon",Speed=0,Gravity=0,Valid=false,Ammo=nil,Reserve
 local autoText,aimStatus,triggerStatus
 local weaponTint
 local aimRotation,lastAimPoint
+local mouseRemainder=Vector2.zero
 local ballisticHelper
 local activeDefinition
 local staffOn=false;local manualStaff={}
@@ -898,6 +908,7 @@ local function label(text,x,y,w,h)
         Font=Enum.Font.Arial,TextSize=14,TextColor3=Color3.new(1,1,1),TextStrokeTransparency=1,TextXAlignment=Enum.TextXAlignment.Left,TextWrapped=true})
 end
 local visibleText=label("",0,0,200,24)
+local automationText=label("",20,80,440,42);automationText.Font=Enum.Font.Code;automationText.TextSize=12;automationText.Visible=false
 local scanText=label("",20,300,400,200);scanText.Visible=false;scanText.RichText=true;scanText.Font=Enum.Font.Code;scanText.TextYAlignment=Enum.TextYAlignment.Top
 scanText.BackgroundTransparency=.15;scanText.BackgroundColor3=Color3.fromRGB(10,9,15)
 local rarityFilters={};for _,r in ipairs({"Unique","Exclusive","Mythic","Legendary","Epic","Rare","Uncommon","Common","Crafted","Freebie","Unknown"})do rarityFilters[r]=true end
@@ -1125,13 +1136,35 @@ function F.Update(dt)
     weaponChams();if carElapsed>=.75 then carElapsed=0;updateCars()end
 end
 local pressed=false
+local releaseAt=0
+local shotsSent,inputError=0,nil
 local function release()
     if pressed and type(mouse1release)=="function"then pcall(mouse1release)end;pressed=false
+end
+-- Select the body actually intersected by the crosshair, independently of head proximity.
+local function crosshairTarget(cam)
+    local params=RaycastParams.new();params.FilterType=Enum.RaycastFilterType.Exclude
+    local exclude={cam};if me.Character then table.insert(exclude,me.Character)end
+    if localBody then table.insert(exclude,localBody)end
+    if localCollider and localCollider.Parent then table.insert(exclude,localCollider.Parent)end
+    params.FilterDescendantsInstances=exclude
+    rayCount=rayCount+1
+    local hit=workspace:Raycast(cam.CFrame.Position,cam.CFrame.LookVector*F.Range*D.Units(),params)
+    if not hit then return nil end
+    local model=hit.Instance
+    while model and model.Parent~=workspace do model=model.Parent end
+    local h=model and rig(model)
+    if not h or F.IsSelf(model)or owner(model)==me then return nil end
+    local distance=hit.Distance/D.Units()
+    if distance<F.Minimum or distance>F.Range then return nil end
+    return {Model=model,Part=hit.Instance,Position=hit.Position,Distance=distance,Visible=true}
 end
 function F.Render(dt)
     local cam=workspace.CurrentCamera;if not cam then release();return end
     local held=F.Aim and activated("AimHold")
-    if held and aimRotation then cam.CFrame=CFrame.new(cam.CFrame.Position)*aimRotation else aimRotation=nil end
+    if not held then mouseRemainder=Vector2.zero end
+    -- Start from the game's current camera each frame; a cached rotation cancels player input.
+    aimRotation=nil
     local inset=game:GetService("GuiService"):GetGuiInset();layer.Position=UDim2.fromOffset(-inset.X,-inset.Y)
     local center=cam.ViewportSize*.5;local shared=D.CircleRadius()
     selectionElapsed=selectionElapsed+dt
@@ -1160,34 +1193,52 @@ function F.Render(dt)
     if held and target and predicted and os.clock()-selectedAt>=F.Reaction/1000 then
         -- Check the predicted path as well; never aim through an obstacle to the lead point.
         if visible(target.Model,predicted,cam.CFrame.Position)then
-            local desired=CFrame.lookAt(Vector3.zero,predicted-cam.CFrame.Position)
-            aimRotation=(aimRotation or cam.CFrame.Rotation):Lerp(desired,1-math.exp(-F.Smooth*dt))
-            cam.CFrame=CFrame.new(cam.CFrame.Position)*aimRotation
-            reason=ballistic and ((F.AutoPrediction or F.LeadMs>0 or F.BulletSpeed>0)and "Tracking visible body / prediction"or "Tracking visible body / current position")or "Tracking current position / prediction unavailable"
+            local alpha=1-math.exp(-F.Smooth*dt)
+            local inputOK,inputProblem=true,nil
+            if F.MouseAim then
+                local screen=cam:WorldToViewportPoint(predicted)
+                local delta=(Vector2.new(screen.X,screen.Y)-cam.ViewportSize*.5)*alpha*F.InputGain+mouseRemainder
+                local dx,dy=math.round(math.clamp(delta.X,-80,80)),math.round(math.clamp(delta.Y,-80,80))
+                mouseRemainder=Vector2.new(math.clamp(delta.X,-80,80)-dx,math.clamp(delta.Y,-80,80)-dy)
+                if type(mousemoverel)~="function"then inputOK=false;inputProblem="Relative mouse API unavailable"
+                elseif dx~=0 or dy~=0 then inputOK,inputProblem=pcall(mousemoverel,dx,dy)end
+            else
+                local desired=CFrame.lookAt(Vector3.zero,predicted-cam.CFrame.Position)
+                aimRotation=cam.CFrame.Rotation:Lerp(desired,alpha)
+                cam.CFrame=CFrame.new(cam.CFrame.Position)*aimRotation
+            end
+            reason=not inputOK and tostring(inputProblem)or (F.MouseAim and "Mouse tracking"or "Camera tracking")..(ballistic and " / prediction"or " / current position")
             lastAimPoint=predicted;local q=cam:WorldToViewportPoint(predicted);published.RenderAimError=(Vector2.new(q.X,q.Y)-cam.ViewportSize*.5).Magnitude
         else reason="Predicted path is obstructed"end
     end
-    if not target or not predicted then aimRotation=nil end
+    if not target or not predicted then aimRotation=nil;mouseRemainder=Vector2.zero end
     published.AimStatus=reason;if aimStatus then aimStatus.Text=reason end
     info(nearby);skeletons(cam)
     if ballistic and F.LeadPoint then local p,on=cam:WorldToViewportPoint(ballistic);lead.Visible=on and p.Z>0;lead.Position=UDim2.fromOffset(p.X,p.Y)end
     triggerCircle.Visible=F.Trigger and F.IndependentTrigger;triggerCircle.Position=UDim2.fromOffset(center.X,center.Y);triggerCircle.Size=UDim2.fromOffset(F.TriggerFOV*2,F.TriggerFOV*2)
-    release()
-    local tt
-    if F.Trigger and activated("TriggerHold")then if F.IndependentTrigger then tt=cachedTrigger else tt=target end end
-    if tt and (not tt.Part.Parent or not F.InFOV(cam,tt.Part.Position,F.IndependentTrigger and F.TriggerFOV or shared)or not visible(tt.Model,tt.Part.Position,cam.CFrame.Position))then tt=nil end
-    local centerHit
-    if tt then local params=RaycastParams.new();params.FilterType=Enum.RaycastFilterType.Exclude;local exclude={cam};if localBody then table.insert(exclude,localBody)end;if localCollider and localCollider.Parent then table.insert(exclude,localCollider.Parent)end;params.FilterDescendantsInstances=exclude
-        rayCount=rayCount+1;centerHit=workspace:Raycast(cam.CFrame.Position,cam.CFrame.LookVector*F.Range*D.Units(),params)
+    local triggerActive=F.Trigger and activated("TriggerHold")
+    local now=os.clock()
+    if pressed and (now>=releaseAt or not triggerActive)then release()end
+    local tt=triggerActive and crosshairTarget(cam)or nil
+    local status=not F.Trigger and "Trigger OFF"or pauseReason()or not triggerActive and "Inactive: check hold mode"
+        or not tt and "Crosshair is not on a visible body"or automatic.Reloading and "Reloading"
+        or automatic.Ammo~=nil and automatic.Ammo<=0 and "Magazine empty"
+        or now-lastShot<F.TriggerDelay/1000 and "Click interval"or "Ready"
+    if status=="Ready"and not pressed then
+        local ok,err
+        if type(mouse1press)=="function"and type(mouse1release)=="function"then
+            ok,err=pcall(mouse1press)
+            if ok then pressed=true;releaseAt=now+.035 else pcall(mouse1release)end
+        elseif type(mouse1click)=="function"then ok,err=pcall(mouse1click)
+        else err="Mouse input API unavailable"end
+        if ok then lastShot=now;shotsSent=shotsSent+1;inputError=nil;status="Click sent"
+        else inputError=tostring(err);status=inputError end
     end
-    published.TriggerStatus=not F.Trigger and "Trigger OFF"or pauseReason()or not activated("TriggerHold")and "Inactive: check hold mode"or not tt and "No visible body in trigger FOV"or (not centerHit or not centerHit.Instance:IsDescendantOf(tt.Model))and "Crosshair is not on the visible body"or "Ready"
-    if triggerStatus then triggerStatus.Text=published.TriggerStatus end
-    if tt and centerHit and centerHit.Instance:IsDescendantOf(tt.Model)and activated("TriggerHold")and os.clock()-lastShot>=F.TriggerDelay/1000
-        and not automatic.Reloading and (automatic.Ammo==nil or automatic.Ammo>0)then
-        if type(mouse1press)=="function"and type(mouse1release)=="function"then mouse1press();pressed=true;task.defer(release);lastShot=os.clock()
-        elseif type(mouse1click)=="function"then mouse1click();lastShot=os.clock()
-        else published.TriggerStatus="Mouse input API unavailable"end
-    end
+    published.TriggerStatus=status;published.TriggerTarget=tt and tt.Model.Name
+    published.ShotsSent=shotsSent;published.InputError=inputError
+    if triggerStatus then triggerStatus.Text=status end
+    automationText.Visible=not U.MenuActive()and (F.Aim or F.Trigger)
+    automationText.Text=(F.Aim and "Aim: "..reason or "")..(F.Aim and F.Trigger and "\n"or "")..(F.Trigger and "Trigger: "..status or "")
     local rows={};for i=#notifications,1,-1 do local n=notifications[i];if os.clock()-n.Time>6 then table.remove(notifications,i)end end
     for _,n in ipairs(notifications)do table.insert(rows,n.Text)end
     feed.Visible=notificationOn and #rows>0;feed.Text=notificationOn and "kill / hit feed\n"..table.concat(rows,"\n")or ""
@@ -1206,7 +1257,7 @@ function F.Import(data)
     for k,v in pairs(data)do if type(F[k])==type(v)and (type(v)=="boolean"or type(v)=="number"or type(v)=="string")then
         if type(v)~="number"or v==v and math.abs(v)<100000 then F[k]=v end
     end end
-    local limits={Smooth={1,40},VelocityResponse={1,40},LeadMs={0,500},BulletSpeed={0,3000},Drop={0,100},Reaction={0,1000},TriggerDelay={60,1500},
+    local limits={InputGain={.05,5},Smooth={1,40},VelocityResponse={1,40},LeadMs={0,500},BulletSpeed={0,3000},Drop={0,100},Reaction={0,1000},TriggerDelay={60,1500},
         Range={5,5000},Minimum={0,20},InfoFOV={10,500},TextSize={10,30},TextX={-800,800},TextY={-600,600},InfoX={0,2000},InfoY={0,1200},ScannerX={0,3000},ScannerY={0,2000},ScannerRange={5,5000},
         TriggerFOV={1,600},WeaponAlpha={0,.9},WeaponColor={1,#D.Palette},CarRange={5,1000}}
     for k,bounds in pairs(limits)do F[k]=math.clamp(F[k],bounds[1],bounds[2])end
@@ -1220,6 +1271,8 @@ function F.Cleanup()stopped=true;release();F.WeaponChams=false;weaponChams();lay
 U.HoldIds.AimHold=true;U.HoldIds.TriggerHold=true
 U.Toggle("Aimbot","Camera aim","Require hold bind (OFF = automatic)",false,function(v)F.RequireHold=v end,1,"RequireHold")
 U.Toggle("Aimbot","Camera aim","Enable camera aim",false,function(v)F.Aim=v end,1,"AimHold")
+U.Toggle("Aimbot","Camera aim","Use relative mouse input",F.MouseAim,function(v)F.MouseAim=v;mouseRemainder=Vector2.zero end,1,"MouseAim")
+U.Number("Aimbot","Camera aim","Mouse input gain",1,.05,5,.05,function(n)F.InputGain=n end,1,"InputGain")
 U.Note("Aimbot","Camera aim","Enable, then close the menu. Automatic mode needs no bind. Both world range and the displayed FOV limit target selection.",1)
 U.Toggle("Aimbot","Camera aim","Show lead point",false,function(v)F.LeadPoint=v end,1,"LeadPoint")
 U.Action("Aimbot","Camera aim","Target: Head",function(b)F.TargetPart=F.TargetPart=="Head"and "UpperTorso"or "Head";b.Text="Target: "..F.TargetPart end,1)

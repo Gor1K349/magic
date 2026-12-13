@@ -20,7 +20,7 @@ local filters,colors,ranges={}, {}, {}
 for i,k in ipairs(categories)do filters[k]=true;colors[k]=i%4+1;ranges[k]=75 end
 local lootMarks,boxes={},{}
 local tracerFrames={}
-E.Tracers=false;E.TracerCount=3;E.TracerColor=Color3.fromRGB(180,100,255)
+E.Tracers=false;E.TracerMode="Crosshair";E.TracerColor=Color3.fromRGB(180,100,255)
 local y=350
 E.Sections={Characters=0}
 local page,groupName,column="Visuals","Character appearance",1
@@ -113,19 +113,26 @@ function E.Render(marks)
     local inset=GuiService:GetGuiInset();overlay.Position=UDim2.fromOffset(-inset.X,-inset.Y)
     circle.Visible=circleOn or E.CircleForce==true;circle.Position=UDim2.fromOffset(cam.ViewportSize.X/2,cam.ViewportSize.Y/2)
     circle.Size=UDim2.fromOffset(circleRadius*2,circleRadius*2);circleStroke.Color=E.FOVColor or D.Color()
-    local nearest={}
-    if E.Tracers then for model,mark in pairs(marks)do table.insert(nearest,{Model=model,Distance=mark.Distance or math.huge})end;table.sort(nearest,function(a,b)return a.Distance<b.Distance end)end
-    for index=1,math.max(#tracerFrames,math.min(#nearest,E.TracerCount))do
-        local line=tracerFrames[index]
-        if not line then line=M("Frame",overlay,{Name="PlayerTracer",BorderSizePixel=0,AnchorPoint=Vector2.new(.5,.5),Visible=false});tracerFrames[index]=line end
-        line.Visible=false
-        local entry=index<=E.TracerCount and nearest[index]
-        local head=entry and entry.Model:FindFirstChild("Head")
-        if head then local p,on=cam:WorldToViewportPoint(head.Position);if on and p.Z>0 then
-            local origin=cam.ViewportSize*.5;local endpoint=Vector2.new(p.X,p.Y);local delta=endpoint-origin
-            line.Position=UDim2.fromOffset((origin.X+endpoint.X)/2,(origin.Y+endpoint.Y)/2);line.Size=UDim2.fromOffset(delta.Magnitude,1)
-            line.Rotation=math.deg(math.atan2(delta.Y,delta.X));line.BackgroundColor3=E.TracerColor;line.Visible=true
-        end end
+    local origin=cam.ViewportSize*.5
+    local endpoint,bestScore
+    if E.Tracers then for model,mark in pairs(marks)do
+        local head=model:FindFirstChild("Head")
+        if head and head:IsA("BasePart")then
+            local p,on=cam:WorldToViewportPoint(head.Position)
+            if on and p.Z>0 then
+                local point=Vector2.new(p.X,p.Y)
+                local score=E.TracerMode=="Nearest"and (mark.Distance or math.huge)or (point-origin).Magnitude
+                if not bestScore or score<bestScore then endpoint=point;bestScore=score end
+            end
+        end
+    end end
+    local line=tracerFrames[1]
+    if not line then line=M("Frame",overlay,{Name="PlayerTracer",BorderSizePixel=0,AnchorPoint=Vector2.new(.5,.5),Visible=false});tracerFrames[1]=line end
+    line.Visible=endpoint~=nil
+    if endpoint then
+        local delta=endpoint-origin
+        line.Position=UDim2.fromOffset((origin.X+endpoint.X)/2,(origin.Y+endpoint.Y)/2);line.Size=UDim2.fromOffset(delta.Magnitude,1)
+        line.Rotation=math.deg(math.atan2(delta.Y,delta.X));line.BackgroundColor3=E.TracerColor
     end
     for model,b in pairs(boxes)do if not marks[model]then b:Destroy();boxes[model]=nil end end
     for model in pairs(marks)do
@@ -297,7 +304,7 @@ page,groupName,column="Config","Units",1
 numberRow("Studs per meter",D.Units(),1,20,function(n)D.SetUnits(n)end)
 page,groupName,column="Visuals","Character appearance",1
  D.UI.Toggle("Visuals","Tracers","Lines from crosshair",false,function(v)E.Tracers=v end,2,"Tracers")
- D.UI.Number("Visuals","Tracers","Nearest players",3,1,12,1,function(v)E.TracerCount=v end,2,"TracerCount")
+ D.UI.Toggle("Visuals","Tracers","Nearest by distance (OFF = crosshair)",false,function(v)E.TracerMode=v and "Nearest"or "Crosshair"end,2,"TracerNearest")
  D.UI.Color("Visuals","Tracers","Line color #RRGGBB","#B464FF",function(v)E.TracerColor=v end,2,"TracerTint")
 numberRow("Character text size",14,10,30,function(n)E.Action("TextSize",n)end)
 page,groupName,column="Aimbot","Selection FOV",3
@@ -351,7 +358,7 @@ function E.Cleanup()
     overlay:Destroy()
 end
 function E.Export()
-    return {TextSize=E.TextSize,BoxStyle=E.BoxStyle,Fill=E.Fill,FillAlpha=E.FillAlpha,OutlineAlpha=E.OutlineAlpha,HP=E.HP,TextX=E.TextX or 0,TextY=E.TextY or 0,
+    return {Tracers=E.Tracers,TracerMode=E.TracerMode,TextSize=E.TextSize,BoxStyle=E.BoxStyle,Fill=E.Fill,FillAlpha=E.FillAlpha,OutlineAlpha=E.OutlineAlpha,HP=E.HP,TextX=E.TextX or 0,TextY=E.TextY or 0,
         Modes=modes,FOV=fov,Clock=clock,Loot=lootOn,LootRadius=lootRadius,LootText=lootText,LootLimit=lootLimit,Search=search,Exclude=exclude,MinimumQuantity=minQuantity,
         Filters=filters,Colors=colors,Ranges=ranges,Selected=selectedNames,OnlySelected=onlySelected,Circle=circleOn,CircleRadius=circleRadius,LootX=lootX,LootY=lootY}
 end
@@ -361,6 +368,8 @@ function E.Import(data)
     E.TextSize=number("TextSize",10,30,E.TextSize);E.BoxStyle=math.floor(number("BoxStyle",0,2,E.BoxStyle))
     E.FillAlpha=number("FillAlpha",0,1,E.FillAlpha);E.OutlineAlpha=number("OutlineAlpha",0,1,E.OutlineAlpha)
     E.TextX=number("TextX",-500,500,0);E.TextY=number("TextY",-500,500,0)
+    if type(data.Tracers)=="boolean"then E.Tracers=data.Tracers end
+    if data.TracerMode=="Crosshair"or data.TracerMode=="Nearest"then E.TracerMode=data.TracerMode end
     if type(data.Fill)=="boolean"then E.Fill=data.Fill end;if type(data.HP)=="boolean"then E.HP=data.HP end
     if type(data.Loot)=="boolean"then lootOn=data.Loot end
     if type(data.OnlySelected)=="boolean"then onlySelected=data.OnlySelected end

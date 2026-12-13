@@ -1,9 +1,19 @@
-# Aftermath 0.4.4 - test candidate
+# Aftermath 0.4.5 - test candidate
 
 Target: Roblox place 112237800564065, observed build 353. Stable main and the JJS scripts are unchanged.
 
 Build: `node aftermath-esp/build.cjs` (Node.js; no npm dependencies). Generated standalone entry: `aftermath-esp/script.luau`. Sources: main, ui, extras, inventory, targeting, configs. probe-events is a separate bounded diagnostic capture.
 
+
+## 0.4.5 input and tracer fixes (build 355)
+
+- Relative mouse input is the default aim adapter when mousemoverel is available. Mouse input gain is configurable; camera rotation remains an optional adapter. Camera smoothing starts from the current game camera each frame. Neither runtime adapter replaces CurrentCamera, CameraType or CameraSubject. Real-player behavior of the new mouse adapter is not yet verified.
+- Trigger selects the body hit by the center ray directly. A different model nearer the screen center, or a head outside the FOV while its torso is under the crosshair, no longer rejects that hit. The FOV circles remain selection guides; the trigger requires an actual center-ray body hit.
+- Press/release input stays down for at least 35 ms until a subsequent render update. Pause, disable, import and unload release a pending press. Failed input calls appear in the status.
+- Exactly one tracer is rendered: closest to the crosshair by default, or closest in world distance using Visuals / Tracers / Nearest by distance. Off-screen models cannot consume the tracer slot. Old multi-tracer count settings are ignored.
+- Aim/trigger status remains visible with the menu closed.
+
+Built with `node aftermath-esp/build.cjs`, without npm dependencies. On a live build 355 client, an isolated local-model test converged camera aim to 0 px and verified torso selection, mocked press/hold/release timing and disable behavior. That test overrode the death check only within its isolated module and replaced mouse calls with counters; it did not fire a weapon. Integration checks passed for the single tracer, FOV, intercept math and config serialization. Real-player tracking under the game's camera controller and actual weapon shots remain unverified. Earlier validation below describes older versions only.
 ## Controls
 
 RightShift opens/hides the menu. Opening releases the cursor using a visible modal GUI element and MouseBehavior enforcement, without opening inventory. Hold RMB to regain camera control. Config / Input has a bindable free-cursor toggle for outside the menu. Minimizing explicitly disables modal cursor capture and releases text focus/capture state; hiding also resets free cursor. Aim/trigger pause while dead, in the expanded menu, outside-window focus, active text fields or free cursor. Each script reload starts aim, trigger and free cursor disabled; presentation settings are retained.
