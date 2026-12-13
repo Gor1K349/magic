@@ -1,9 +1,15 @@
-# Aftermath 0.4.5 - test candidate
+# Aftermath 0.4.6 - test candidate
 
 Target: Roblox place 112237800564065, observed build 353. Stable main and the JJS scripts are unchanged.
 
 Build: `node aftermath-esp/build.cjs` (Node.js; no npm dependencies). Generated standalone entry: `aftermath-esp/script.luau`. Sources: main, ui, extras, inventory, targeting, configs. probe-events is a separate bounded diagnostic capture.
 
+
+## 0.4.6 full-body trigger and visibility indicator
+
+Trigger resolves any ray-hit descendant of a character model, independently of the aimbot Target part. Diagnostics include TriggerPart. All 15 visible body parts of the sampled live build 355 rig had CanQuery enabled; the hidden HumanoidRootPart and attached equipment did not.
+
+Visibility text is enabled by default. Its candidate search covers the screen and uses ESP range, independently of the target-card Info radius and aim range. It displays VISIBLE / NOT VISIBLE for the body closest to the crosshair, or NO TARGET when there is no candidate, so an enabled indicator never silently disappears. Visibility describes the selected aim point on that body; it does not guarantee a hit on every limb.
 
 ## 0.4.5 input and tracer fixes (build 355)
 

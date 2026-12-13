@@ -7,7 +7,7 @@ const common = 'Gui=gui,Make=make,Connect=connect,UI=U,Color=function()return pl
 const inserts = {
   ZERO_UI: 'local makeUI=' + wrapped('ui'),
   ZERO_EXTRAS: 'E=' + wrapped('extras') + '({' + common + ',Palette=palette,SetUnits=function(n)CONFIG.StudsPerMeter=n end})',
-  ZERO_TARGETING: 'F=' + wrapped('targeting') + '({' + common + ',Palette=palette,CarrySelf=carrySelf,Items=itemData,CircleRadius=function()return E.CircleRadius()end})',
+  ZERO_TARGETING: 'F=' + wrapped('targeting') + '({' + common + ',Palette=palette,CarrySelf=carrySelf,Items=itemData,VisibilityRange=function()return state.Range end,CircleRadius=function()return E.CircleRadius()end})',
   ZERO_INVENTORY: 'local itemData=' + wrapped('inventory') + '()',
   ZERO_CONFIGS: 'local configLibrary=' + wrapped('configs') + '({UI=U,Snapshot=snapshot,Apply=apply,Preset=preset})',
 };

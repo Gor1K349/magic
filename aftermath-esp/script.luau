@@ -1,6 +1,6 @@
--- zero Aftermath 0.4.5 | public Instance profile: place 112237800564065/build 353.
+-- zero Aftermath 0.4.6 | public Instance profile: place 112237800564065/build 353.
 assert(game.PlaceId==112237800564065,"Aftermath: wrong place")
-local CONFIG={Version="0.4.5",StudsPerMeter=7,Radius=5000,GuiName="ZeroAftermathESP"}
+local CONFIG={Version="0.4.6",StudsPerMeter=7,Radius=5000,GuiName="ZeroAftermathESP"}
 local P=game:GetService("Players");local Run=game:GetService("RunService");local I=game:GetService("UserInputService")
 local G=game:GetService("GuiService");local me=P.LocalPlayer;assert(me,"Client required")
 local pg=me:WaitForChild("PlayerGui",15);assert(pg,"PlayerGui unavailable")
@@ -65,7 +65,7 @@ end
 U.Panel=M("Frame",D.Gui,{Name="Menu",Size=UDim2.fromOffset(1024,650),Position=UDim2.fromOffset(24,48),
     BackgroundColor3=Color3.fromRGB(10,9,15),BorderSizePixel=2,BorderColor3=accent,Active=true,ZIndex=20})
 local scale=M("UIScale",U.Panel,{Scale=1})
-local title=text(U.Panel,"ZERO / AFTERMATH   |   0.4.5",UDim2.fromOffset(16,0),UDim2.new(1,-140,0,42));title.Active=true
+local title=text(U.Panel,"ZERO / AFTERMATH   |   0.4.6",UDim2.fromOffset(16,0),UDim2.new(1,-140,0,42));title.Active=true
 local close=button(U.Panel,"X",UDim2.new(1,-46,0,8),UDim2.fromOffset(32,26))
 local mini=button(U.Panel,"_",UDim2.new(1,-86,0,8),UDim2.fromOffset(32,26))
 C(close.Activated,D.Unload)
@@ -808,7 +808,7 @@ return function(D)
 local M,C,U=D.Make,D.Connect,D.UI
 local P=game:GetService("Players");local I=game:GetService("UserInputService")
 local me=P.LocalPlayer
-local F={Aim=false,Trigger=false,MouseAim=type(mousemoverel)=="function",InputGain=1,LeadPoint=false,Skeleton=false,Info=false,Visibility=false,Cars=false,AutoPrediction=true,RequireHold=false,Scanner=false,ScannerX=20,ScannerY=300,ScannerRange=500,
+local F={Aim=false,Trigger=false,MouseAim=type(mousemoverel)=="function",InputGain=1,LeadPoint=false,Skeleton=false,Info=false,Visibility=true,Cars=false,AutoPrediction=true,RequireHold=false,Scanner=false,ScannerX=20,ScannerY=300,ScannerRange=500,
     Smooth=8,VelocityResponse=8,LeadMs=0,BulletSpeed=0,Drop=0,Reaction=120,TriggerDelay=160,
     Range=250,Minimum=0,InfoFOV=180,TextSize=14,TextX=0,TextY=0,TargetPart="Head",IndependentTrigger=false,TriggerFOV=35,
     InfoX=24,InfoY=120,WeaponChams=false,WeaponAlpha=0,WeaponMaterial=false,WeaponColor=2,CarRange=500}
@@ -902,6 +902,7 @@ local function weaponProfile()
     if autoText then autoText.Text=string.format("Auto weapon: %s\nSpeed: %.0f studs/s | ammo %s\n%s",automatic.Name,automatic.Speed,tostring(automatic.Ammo or "n/a"),automatic.Reason)end
 end
 local cachedTarget,cachedNearby,cachedTrigger,selectionElapsed,carElapsed=nil,nil,nil,0,0
+local cachedVisibility
 local layer=M("Frame",D.Gui,{Name="TargetingLayer",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Active=false,ZIndex=2})
 local function label(text,x,y,w,h)
     return M("TextLabel",layer,{Text=text,Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundTransparency=1,
@@ -995,7 +996,7 @@ local function predict(c,pos,cam)
     end
     return pos+v*time+Vector3.yAxis*drop
 end
-local function choose(cam,radius,needVisible)
+local function choose(cam,radius,needVisible,maxRange)
     selectionCount=selectionCount+1
     local center=cam.ViewportSize*.5;local best,bestD
     for c in pairs(samples)do
@@ -1003,7 +1004,7 @@ local function choose(cam,radius,needVisible)
         if h then
             local distance=(r.Position-cam.CFrame.Position).Magnitude/D.Units()
             local own=F.IsSelf(c)or owner(c)==me
-            if not own and distance>=F.Minimum and distance<=F.Range then
+            if not own and distance>=F.Minimum and distance<=(maxRange or F.Range)then
                 local part=F.TargetPart=="Head"and h or c:FindFirstChild("UpperTorso")or r
                 local p,onScreen=cam:WorldToViewportPoint(part.Position)
                 if onScreen and p.Z>0 then
@@ -1142,6 +1143,16 @@ local function release()
     if pressed and type(mouse1release)=="function"then pcall(mouse1release)end;pressed=false
 end
 -- Select the body actually intersected by the crosshair, independently of head proximity.
+function F.ModelFromHit(part)
+    local model=part
+    while model and model~=workspace do
+        if rig(model)then
+            if not F.IsSelf(model)and owner(model)~=me then return model end
+            return nil
+        end
+        model=model.Parent
+    end
+end
 local function crosshairTarget(cam)
     local params=RaycastParams.new();params.FilterType=Enum.RaycastFilterType.Exclude
     local exclude={cam};if me.Character then table.insert(exclude,me.Character)end
@@ -1151,10 +1162,8 @@ local function crosshairTarget(cam)
     rayCount=rayCount+1
     local hit=workspace:Raycast(cam.CFrame.Position,cam.CFrame.LookVector*F.Range*D.Units(),params)
     if not hit then return nil end
-    local model=hit.Instance
-    while model and model.Parent~=workspace do model=model.Parent end
-    local h=model and rig(model)
-    if not h or F.IsSelf(model)or owner(model)==me then return nil end
+    local model=F.ModelFromHit(hit.Instance)
+    if not model then return nil end
     local distance=hit.Distance/D.Units()
     if distance<F.Minimum or distance>F.Range then return nil end
     return {Model=model,Part=hit.Instance,Position=hit.Position,Distance=distance,Visible=true}
@@ -1172,14 +1181,18 @@ function F.Render(dt)
         selectionElapsed=0
         cachedTarget=(F.Aim or F.Trigger or F.LeadPoint)and choose(cam,shared,true)or nil
         cachedNearby=(F.Info or F.Visibility)and choose(cam,F.InfoFOV,false)or nil
+        cachedVisibility=F.Visibility and choose(cam,cam.ViewportSize.Magnitude,false,D.VisibilityRange and D.VisibilityRange()or F.Range)or nil
         cachedTrigger=F.Trigger and F.IndependentTrigger and activated("TriggerHold")and choose(cam,F.TriggerFOV,true)or nil
     end
     local target=cachedTarget;local nearby=cachedNearby
     if target and (not target.Part.Parent or not target.Model.Parent)then target=nil end
     if target then target.Position=target.Part.Position end
     if target and (not F.InFOV(cam,target.Position,shared)or not visible(target.Model,target.Position,cam.CFrame.Position))then target=nil;cachedTarget=nil end
-    visibleText.Visible=F.Visibility and nearby~=nil
-    if nearby then visibleText.Text=nearby.Visible and "VISIBLE"or "NOT VISIBLE";visibleText.TextColor3=nearby.Visible and Color3.fromRGB(80,235,115)or Color3.fromRGB(245,70,70)end
+    local visibilityTarget=cachedVisibility
+    if visibilityTarget and (not visibilityTarget.Model.Parent or not visibilityTarget.Part.Parent)then visibilityTarget=nil end
+    visibleText.Visible=F.Visibility
+    visibleText.Text=not visibilityTarget and "NO TARGET"or visibilityTarget.Visible and "VISIBLE"or "NOT VISIBLE"
+    visibleText.TextColor3=not visibilityTarget and Color3.fromRGB(170,170,180)or visibilityTarget.Visible and Color3.fromRGB(80,235,115)or Color3.fromRGB(245,70,70)
     visibleText.Position=UDim2.fromOffset(center.X-100+F.TextX,center.Y+45+F.TextY);visibleText.TextSize=F.TextSize
     local ballistic=target and predict(target.Model,target.Position,cam)
     local predicted=ballistic or (target and target.Position)
@@ -1213,6 +1226,7 @@ function F.Render(dt)
     end
     if not target or not predicted then aimRotation=nil;mouseRemainder=Vector2.zero end
     published.AimStatus=reason;if aimStatus then aimStatus.Text=reason end
+    published.VisibilityStatus=visibleText.Text;published.VisibilityModel=visibilityTarget and visibilityTarget.Model.Name
     info(nearby);skeletons(cam)
     if ballistic and F.LeadPoint then local p,on=cam:WorldToViewportPoint(ballistic);lead.Visible=on and p.Z>0;lead.Position=UDim2.fromOffset(p.X,p.Y)end
     triggerCircle.Visible=F.Trigger and F.IndependentTrigger;triggerCircle.Position=UDim2.fromOffset(center.X,center.Y);triggerCircle.Size=UDim2.fromOffset(F.TriggerFOV*2,F.TriggerFOV*2)
@@ -1235,6 +1249,7 @@ function F.Render(dt)
         else inputError=tostring(err);status=inputError end
     end
     published.TriggerStatus=status;published.TriggerTarget=tt and tt.Model.Name
+    published.TriggerPart=tt and tt.Part.Name
     published.ShotsSent=shotsSent;published.InputError=inputError
     if triggerStatus then triggerStatus.Text=status end
     automationText.Visible=not U.MenuActive()and (F.Aim or F.Trigger)
@@ -1289,13 +1304,14 @@ U.Number("Aimbot","Prediction","Reaction delay (ms)",120,0,1000,1,function(n)F.R
 autoText=U.Note("Aimbot","Data limits","Waiting for the selected weapon profile",3)
 U.Note("Aimbot","Data limits","Auto uses the game's GetBulletSpeed/GetBulletGravity on active GunData. Unknown/melee profiles are not guessed. Team identity is not available for every model.",3)
 U.Toggle("Triggerbot","Trigger","Enable visible trigger",false,function(v)F.Trigger=v end,1,"TriggerHold")
+U.Note("Triggerbot","Trigger","Full body: head, torso, arms, hands, legs and feet. Independent of the aimbot Target setting; crosshair must intersect the body.",1)
 triggerStatus=U.Note("Triggerbot","Trigger","Trigger OFF",1)
 U.Toggle("Triggerbot","Trigger","Separate FOV",false,function(v)F.IndependentTrigger=v end,1,"TriggerFOVMode")
 U.Number("Triggerbot","Trigger","Trigger FOV (px)",35,1,600,1,function(n)F.TriggerFOV=n end,1)
 U.Number("Triggerbot","Trigger","Click interval (ms)",160,60,1500,1,function(n)F.TriggerDelay=n end,1)
 U.Note("Triggerbot","Checks","Automatic unless Require hold bind is enabled. Paused in menus or with free cursor. FOV selects eligible bodies; firing additionally requires the crosshair ray to hit the visible body.",2)
 U.Toggle("Visuals","Skeleton / info","Simple skeletons",false,function(v)F.Skeleton=v end,2,"Skeleton")
-U.Toggle("Visuals","Skeleton / info","Visibility text",false,function(v)F.Visibility=v end,2,"Visibility")
+U.Toggle("Visuals","Skeleton / info","Visibility text",true,function(v)F.Visibility=v end,2,"Visibility")
 U.Toggle("Visuals","Skeleton / info","Target information",false,function(v)F.Info=v end,2,"Info")
 U.Number("Visuals","Skeleton / info","Info radius (px)",180,10,500,1,function(n)F.InfoFOV=n end,2)
 U.Number("Visuals","Skeleton / info","Info X",24,0,2000,1,function(n)F.InfoX=n end,2)
@@ -1405,7 +1421,7 @@ C(me.DescendantAdded,function(x)if x:IsA("IntValue")or x:IsA("NumberValue")then 
 return F
 end
 
-end)()({Gui=gui,Make=make,Connect=connect,UI=U,Color=function()return playerTint or palette[state.Color].Color end,Units=function()return CONFIG.StudsPerMeter end,Palette=palette,CarrySelf=carrySelf,Items=itemData,CircleRadius=function()return E.CircleRadius()end})
+end)()({Gui=gui,Make=make,Connect=connect,UI=U,Color=function()return playerTint or palette[state.Color].Color end,Units=function()return CONFIG.StudsPerMeter end,Palette=palette,CarrySelf=carrySelf,Items=itemData,VisibilityRange=function()return state.Range end,CircleRadius=function()return E.CircleRadius()end})
 local function snapshot()
     return {State={Enabled=state.Enabled,Labels=state.Labels,Color=state.Color,Range=state.Range},Units=CONFIG.StudsPerMeter,
         UI=U.Export(),Extras=E.Export(),Targeting=F.Export()}
