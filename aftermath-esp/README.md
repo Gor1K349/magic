@@ -1,9 +1,13 @@
-# Aftermath 0.4.6 - test candidate
+# Aftermath 0.4.7 - test candidate
 
 Target: Roblox place 112237800564065, observed build 353. Stable main and the JJS scripts are unchanged.
 
 Build: `node aftermath-esp/build.cjs` (Node.js; no npm dependencies). Generated standalone entry: `aftermath-esp/script.luau`. Sources: main, ui, extras, inventory, targeting, configs. probe-events is a separate bounded diagnostic capture.
 
+
+## 0.4.7 independent automatic / hold activation
+
+Aim and trigger use their own binding: no binding means automatic while enabled; an assigned keyboard or mouse binding must be held. Releasing it pauses that feature and releases a pending trigger press. Clearing a bind switches it back to automatic mode. The shared Require hold bind toggle was removed; old configs importing RequireHold no longer affect activation. Master toggles and menu/focus/cursor/death pauses remain in effect. Startup still requires explicitly enabling aim/trigger.
 
 ## 0.4.6 full-body trigger and visibility indicator
 
@@ -24,7 +28,7 @@ Built with `node aftermath-esp/build.cjs`, without npm dependencies. On a live b
 
 RightShift opens/hides the menu. Opening releases the cursor using a visible modal GUI element and MouseBehavior enforcement, without opening inventory. Hold RMB to regain camera control. Config / Input has a bindable free-cursor toggle for outside the menu. Minimizing explicitly disables modal cursor capture and releases text focus/capture state; hiding also resets free cursor. Aim/trigger pause while dead, in the expanded menu, outside-window focus, active text fields or free cursor. Each script reload starts aim, trigger and free cursor disabled; presentation settings are retained.
 
-Aim/trigger activate automatically when enabled by default. Enable `Require hold bind` to require their separately assigned binds. All feature binds start empty except reserved RightShift. Aim selects visible on-screen bodies inside shared FOV and configured range. Trigger can use shared/separate FOV; firing additionally requires the central ray to intersect the visible body and passes ammunition/reload checks. A body elsewhere in the FOV is not a center-shot hit.
+Aim/trigger activate automatically when enabled by default. Each assigned aim/trigger bind independently requires holding; [none] runs that enabled feature automatically. Esc clears a selected bind. The old RequireHold setting is ignored when importing older configs. All feature binds start empty except reserved RightShift. Aim selects visible on-screen bodies inside shared FOV and configured range. Trigger can use shared/separate FOV; firing additionally requires the central ray to intersect the visible body and passes ammunition/reload checks. A body elsewhere in the FOV is not a center-shot hit.
 
 Automatic prediction reads active GunData through measured BulletModule getters. If prediction is unavailable, camera aim follows the current target position with an explicit status; no lead marker is invented. No remote firing, shot replacement, hidden-table enumeration or interception is used.
 

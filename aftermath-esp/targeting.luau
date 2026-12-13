@@ -3,7 +3,7 @@ return function(D)
 local M,C,U=D.Make,D.Connect,D.UI
 local P=game:GetService("Players");local I=game:GetService("UserInputService")
 local me=P.LocalPlayer
-local F={Aim=false,Trigger=false,MouseAim=type(mousemoverel)=="function",InputGain=1,LeadPoint=false,Skeleton=false,Info=false,Visibility=true,Cars=false,AutoPrediction=true,RequireHold=false,Scanner=false,ScannerX=20,ScannerY=300,ScannerRange=500,
+local F={Aim=false,Trigger=false,MouseAim=type(mousemoverel)=="function",InputGain=1,LeadPoint=false,Skeleton=false,Info=false,Visibility=true,Cars=false,AutoPrediction=true,Scanner=false,ScannerX=20,ScannerY=300,ScannerRange=500,
     Smooth=8,VelocityResponse=8,LeadMs=0,BulletSpeed=0,Drop=0,Reaction=120,TriggerDelay=160,
     Range=250,Minimum=0,InfoFOV=180,TextSize=14,TextX=0,TextY=0,TargetPart="Head",IndependentTrigger=false,TriggerFOV=35,
     InfoX=24,InfoY=120,WeaponChams=false,WeaponAlpha=0,WeaponMaterial=false,WeaponColor=2,CarRange=500}
@@ -228,7 +228,7 @@ local function pauseReason()
 end
 local function activated(id)
     if pauseReason()then return false end
-    return not F.RequireHold or U.Held(id)
+    return U.Bindings[id]==nil or U.Held(id)
 end
 local bonePairs={{"Head","UpperTorso"},{"UpperTorso","LowerTorso"},{"UpperTorso","LeftUpperArm"},{"LeftUpperArm","LeftLowerArm"},{"LeftLowerArm","LeftHand"},
     {"UpperTorso","RightUpperArm"},{"RightUpperArm","RightLowerArm"},{"RightLowerArm","RightHand"},{"LowerTorso","LeftUpperLeg"},{"LeftUpperLeg","LeftLowerLeg"},{"LeftLowerLeg","LeftFoot"},
@@ -397,7 +397,7 @@ function F.Render(dt)
     published={Target=targetModel~=nil,TargetModel=targetModel and targetModel.Name,Visible=target and target.Visible,
         NearbyVisible=nearby and nearby.Visible,NearbyModel=nearby and nearby.Model.Name,
         Reason=target and "Visible target in FOV"or "No visible target in FOV",PredictionConfigured=F.AutoPrediction and automatic.Valid or F.LeadMs>0 or F.BulletSpeed>0,NotificationSources=notificationSources}
-    local reason=not F.Aim and "Aim OFF"or pauseReason()or F.RequireHold and not U.Bindings.AimHold and "Assign the aim hold bind"or not held and "Hold the assigned aim bind"or not target and "No visible body in FOV"or "Reaction delay"
+    local reason=not F.Aim and "Aim OFF"or pauseReason()or not held and "Hold the assigned aim bind"or not target and "No visible body in FOV"or "Reaction delay"
     if held and target and predicted and os.clock()-selectedAt>=F.Reaction/1000 then
         -- Check the predicted path as well; never aim through an obstacle to the lead point.
         if visible(target.Model,predicted,cam.CFrame.Position)then
@@ -429,7 +429,7 @@ function F.Render(dt)
     local now=os.clock()
     if pressed and (now>=releaseAt or not triggerActive)then release()end
     local tt=triggerActive and crosshairTarget(cam)or nil
-    local status=not F.Trigger and "Trigger OFF"or pauseReason()or not triggerActive and "Inactive: check hold mode"
+    local status=not F.Trigger and "Trigger OFF"or pauseReason()or not triggerActive and "Hold the assigned trigger bind"
         or not tt and "Crosshair is not on a visible body"or automatic.Reloading and "Reloading"
         or automatic.Ammo~=nil and automatic.Ammo<=0 and "Magazine empty"
         or now-lastShot<F.TriggerDelay/1000 and "Click interval"or "Ready"
@@ -479,11 +479,10 @@ function F.Import(data)
 end
 function F.Cleanup()stopped=true;release();F.WeaponChams=false;weaponChams();layer:Destroy();for _,b in pairs(cars)do b:Destroy()end end
 U.HoldIds.AimHold=true;U.HoldIds.TriggerHold=true
-U.Toggle("Aimbot","Camera aim","Require hold bind (OFF = automatic)",false,function(v)F.RequireHold=v end,1,"RequireHold")
 U.Toggle("Aimbot","Camera aim","Enable camera aim",false,function(v)F.Aim=v end,1,"AimHold")
 U.Toggle("Aimbot","Camera aim","Use relative mouse input",F.MouseAim,function(v)F.MouseAim=v;mouseRemainder=Vector2.zero end,1,"MouseAim")
 U.Number("Aimbot","Camera aim","Mouse input gain",1,.05,5,.05,function(n)F.InputGain=n end,1,"InputGain")
-U.Note("Aimbot","Camera aim","Enable, then close the menu. Automatic mode needs no bind. Both world range and the displayed FOV limit target selection.",1)
+U.Note("Aimbot","Camera aim","Enable, then close the menu. Assigned bind = hold to aim; [none] = automatic. Click the bind and press Esc to clear it. Range and FOV limit selection.",1)
 U.Toggle("Aimbot","Camera aim","Show lead point",false,function(v)F.LeadPoint=v end,1,"LeadPoint")
 U.Action("Aimbot","Camera aim","Target: Head",function(b)F.TargetPart=F.TargetPart=="Head"and "UpperTorso"or "Head";b.Text="Target: "..F.TargetPart end,1)
 U.Number("Aimbot","Camera aim","Range (m)",250,5,5000,1,function(n)F.Range=n end,1)
@@ -504,7 +503,7 @@ triggerStatus=U.Note("Triggerbot","Trigger","Trigger OFF",1)
 U.Toggle("Triggerbot","Trigger","Separate FOV",false,function(v)F.IndependentTrigger=v end,1,"TriggerFOVMode")
 U.Number("Triggerbot","Trigger","Trigger FOV (px)",35,1,600,1,function(n)F.TriggerFOV=n end,1)
 U.Number("Triggerbot","Trigger","Click interval (ms)",160,60,1500,1,function(n)F.TriggerDelay=n end,1)
-U.Note("Triggerbot","Checks","Automatic unless Require hold bind is enabled. Paused in menus or with free cursor. FOV selects eligible bodies; firing additionally requires the crosshair ray to hit the visible body.",2)
+U.Note("Triggerbot","Checks","Assigned trigger bind = hold to fire; [none] = automatic while enabled. Independent of the aim bind. Click the bind and press Esc to clear it. Paused in menus or with free cursor; crosshair must hit a visible body.",2)
 U.Toggle("Visuals","Skeleton / info","Simple skeletons",false,function(v)F.Skeleton=v end,2,"Skeleton")
 U.Toggle("Visuals","Skeleton / info","Visibility text",true,function(v)F.Visibility=v end,2,"Visibility")
 U.Toggle("Visuals","Skeleton / info","Target information",false,function(v)F.Info=v end,2,"Info")
