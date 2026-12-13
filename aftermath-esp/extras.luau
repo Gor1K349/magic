@@ -1,41 +1,81 @@
 -- Local presentation extensions; all data comes from replicated Instances and tags.
 return function(D)
-local E = {TextSize=14, BoxStyle=0, Fill=true, HP=false}
+local E = {TextSize=14, BoxStyle=0, Fill=true, FillAlpha=.7, OutlineAlpha=0, HP=false}
 local M, B, C = D.Make, D.Button, D.Connect
 local Run=game:GetService("RunService")
 local Tags=game:GetService("CollectionService")
 local Lighting=game:GetService("Lighting")
 local GuiService=game:GetService("GuiService")
-local modes={Leaves=false,Bushes=false,Zoom=false,Time=false,Bright=false}
+local modes={Leaves=false,Bushes=false,Zoom=false,Time=false,Bright=false,NoFog=false}
+local fogSaved={}
 local saved={Leaves={},Bushes={},Light={}}
 local fov,clock=40,12
 local camera,oldFov,lastFov
 local stopped=false
 local lootOn,lootRadius,lootText,lootLimit=false,75,14,300
 local search,exclude,minQuantity="","",1
+local lootX,lootY=0,0
 local categories={"Weapons","Ammo","Medicine","Food","Gear","Other","Containers"}
 local filters,colors,ranges={}, {}, {}
 for i,k in ipairs(categories)do filters[k]=true;colors[k]=i%4+1;ranges[k]=75 end
 local lootMarks,boxes={},{}
+local tracerFrames={}
+E.Tracers=false;E.TracerCount=3;E.TracerColor=Color3.fromRGB(180,100,255)
 local y=350
 E.Sections={Characters=0}
+local page,groupName,column="Visuals","Character appearance",1
+local rowRecords={}
 local function row(text,fn)
-    local b=B(D.Body,text,0,y,316,32);y=y+38
-    C(b.Activated,function()fn(b)end);return b
+    local b=D.UI.Action(page,groupName,text,fn,column,"extra:"..groupName..":"..text)
+    table.insert(rowRecords,{Base=text,Button=b});return b
 end
 local function numberRow(label,value,lo,hi,fn)
-    M("TextLabel",D.Body,{Text=label,Position=UDim2.fromOffset(0,y),Size=UDim2.fromOffset(184,30),
-        BackgroundTransparency=1,TextSize=13,Font=Enum.Font.Gotham,TextColor3=Color3.fromRGB(195,215,230)})
-    local t=M("TextBox",D.Body,{Text=tostring(value),Position=UDim2.fromOffset(188,y),Size=UDim2.fromOffset(126,30),
-        BackgroundColor3=Color3.fromRGB(35,40,52),TextColor3=Color3.new(1,1,1),TextSize=14,ClearTextOnFocus=false})
-    C(t.FocusLost,function()local n=tonumber(t.Text);if n and n==n and math.abs(n)<math.huge then value=math.clamp(n,lo,hi);fn(value)end;t.Text=tostring(value)end)
-    y=y+36;return t
+    return D.UI.Number(page,groupName,label,value,lo,hi,hi<=1 and .01 or 1,fn,column,"extra:"..groupName..":"..label)
 end
 local function textRow(label,fn)
-    local t=M("TextBox",D.Body,{Text="",PlaceholderText=label,Position=UDim2.fromOffset(0,y),Size=UDim2.fromOffset(316,30),
-        BackgroundColor3=Color3.fromRGB(35,40,52),TextColor3=Color3.new(1,1,1),TextSize=13,ClearTextOnFocus=false})
-    C(t.FocusLost,function()fn(string.lower(t.Text))end);y=y+36
+    return D.UI.Text(page,groupName,label,function(text)fn(string.lower(text))end,column)
 end
+local manifest,knownNames,selectedNames={}, {}, {}
+local onlySelected=false
+local lootElapsed=0
+local refreshPicker,selectionButton
+local function displayName(x)
+    local id=x:GetAttribute("CId")
+    return tostring(x:GetAttribute("DisplayName")or x:GetAttribute("ItemName")or manifest[id]or (id and "Item #"..tostring(id))or x.Name)
+end
+local function names()
+    knownNames={}
+    for _,name in pairs(manifest)do knownNames[name]=true end
+    for _,tag in ipairs({"GROUND_ITEMS","CONTAINERS"})do for _,x in ipairs(Tags:GetTagged(tag))do
+        if x:IsDescendantOf(workspace)then knownNames[displayName(x)]=true end
+    end end
+    local seen,out={},{}
+    for name in pairs(knownNames)do local key=string.lower(name);if not seen[key]then seen[key]=true;table.insert(out,name)end end
+    for name,on in pairs(selectedNames)do if on and not seen[name]then seen[name]=true;table.insert(out,name)end end
+    table.sort(out);return out
+end
+-- Public replicated catalog only; no decompilation, hidden tables or remote calls.
+task.spawn(function()
+    local module=game:GetService("ReplicatedStorage"):FindFirstChild("ItemIdManifest")
+    if not module or not module:IsA("ModuleScript")then return end
+    local ok,data=pcall(require,module);if not ok or type(data)~="table"then return end
+    local function read(t,depth)
+        for k,v in pairs(t)do
+            if type(k)=="number"and type(v)=="string"then manifest[k]=v
+            elseif type(k)=="string"and type(v)=="number"then manifest[v]=k
+            elseif type(v)=="table"then
+                local id=v.CId or v.Id;local name=v.DisplayName or v.Name
+                if type(id)=="number"and type(name)=="string"then manifest[id]=name end
+                if depth<2 then read(v,depth+1)end
+            end
+        end
+    end
+    if type(data.Items)=="table"then
+        for key,id in pairs(data.Items)do if type(key)=="string"and type(id)=="number"then
+            manifest[id]=key:gsub("%.item$",""):gsub("(%l)(%u)","%1 %2")
+        end end
+    else read(data,0)end
+end)
 local function point(x)
     if x:IsA("BasePart")then return x,x.Position end
     if x:IsA("Model")then local p=x.PrimaryPart or x:FindFirstChildWhichIsA("BasePart",true);if p then return p,p.Position end end
@@ -55,19 +95,38 @@ function E.Label(c,distance)
 end
 function E.Decorate(mark)
     mark.Label.TextSize=E.TextSize
+    mark.Label.Font=Enum.Font.Arial;mark.Label.TextStrokeTransparency=1
+    mark.Billboard.StudsOffsetWorldSpace=Vector3.new(0,3.5,0)
+    mark.Label.Position=UDim2.fromOffset(E.TextX or 0,E.TextY or 0)
     mark.Billboard.Size=UDim2.fromOffset(math.max(240,E.TextSize*18),E.TextSize*3)
-    if not E.Fill then mark.Highlight.FillTransparency=1 end
+    mark.Highlight.FillTransparency=E.Fill and E.FillAlpha or 1
+    mark.Highlight.OutlineTransparency=E.OutlineAlpha
 end
 local overlay=M("Frame",D.Gui,{Name="Overlay",BackgroundTransparency=1,Size=UDim2.fromScale(1,1),ZIndex=1})
 local circle=M("Frame",overlay,{Name="ReferenceFOV",BackgroundTransparency=1,Visible=false,AnchorPoint=Vector2.new(.5,.5)})
 M("UICorner",circle,{CornerRadius=UDim.new(1,0)})
 local circleStroke=M("UIStroke",circle,{Thickness=1.5,Color=Color3.new(1,1,1)})
 local circleOn,circleRadius=false,100
+function E.CircleRadius()return circleRadius end
 function E.Render(marks)
     local cam=workspace.CurrentCamera;if not cam then return end
     local inset=GuiService:GetGuiInset();overlay.Position=UDim2.fromOffset(-inset.X,-inset.Y)
-    circle.Visible=circleOn;circle.Position=UDim2.fromOffset(cam.ViewportSize.X/2,cam.ViewportSize.Y/2)
-    circle.Size=UDim2.fromOffset(circleRadius*2,circleRadius*2);circleStroke.Color=D.Color()
+    circle.Visible=circleOn or E.CircleForce==true;circle.Position=UDim2.fromOffset(cam.ViewportSize.X/2,cam.ViewportSize.Y/2)
+    circle.Size=UDim2.fromOffset(circleRadius*2,circleRadius*2);circleStroke.Color=E.FOVColor or D.Color()
+    local nearest={}
+    if E.Tracers then for model,mark in pairs(marks)do table.insert(nearest,{Model=model,Distance=mark.Distance or math.huge})end;table.sort(nearest,function(a,b)return a.Distance<b.Distance end)end
+    for index=1,math.max(#tracerFrames,math.min(#nearest,E.TracerCount))do
+        local line=tracerFrames[index]
+        if not line then line=M("Frame",overlay,{Name="PlayerTracer",BorderSizePixel=0,AnchorPoint=Vector2.new(.5,.5),Visible=false});tracerFrames[index]=line end
+        line.Visible=false
+        local entry=index<=E.TracerCount and nearest[index]
+        local head=entry and entry.Model:FindFirstChild("Head")
+        if head then local p,on=cam:WorldToViewportPoint(head.Position);if on and p.Z>0 then
+            local origin=cam.ViewportSize*.5;local endpoint=Vector2.new(p.X,p.Y);local delta=endpoint-origin
+            line.Position=UDim2.fromOffset((origin.X+endpoint.X)/2,(origin.Y+endpoint.Y)/2);line.Size=UDim2.fromOffset(delta.Magnitude,1)
+            line.Rotation=math.deg(math.atan2(delta.Y,delta.X));line.BackgroundColor3=E.TracerColor;line.Visible=true
+        end end
+    end
     for model,b in pairs(boxes)do if not marks[model]then b:Destroy();boxes[model]=nil end end
     for model in pairs(marks)do
         local holder=boxes[model]
@@ -113,18 +172,21 @@ local function lootUpdate()
     for _,tag in ipairs({"GROUND_ITEMS","CONTAINERS"})do
         for _,x in ipairs(Tags:GetTagged(tag))do
             if x:IsDescendantOf(workspace)then
+                local id=x:GetAttribute("CId")
+                local name=displayName(x);local lower=string.lower(name)
+                -- Reject unselected types before positions, distances, category checks or labels.
+                if not onlySelected or selectedNames[lower]or id and selectedNames["item #"..tostring(id)]then
                 local p,pos=point(x)
                 if p then
                     local cat=tag=="CONTAINERS"and "Containers"or category(x)
-                    local id=x:GetAttribute("CId")
-                    local name=tostring(x:GetAttribute("DisplayName")or x:GetAttribute("ItemName")or (id and "Item #"..tostring(id))or x.Name)
+                    knownNames[name]=true
                     local dist=(pos-cam.CFrame.Position).Magnitude / D.Units()
                     local n=tonumber(x:GetAttribute("Quantity"))or 1
-                    local lower=string.lower(name)
                     if filters[cat]and dist<=math.min(lootRadius,ranges[cat])and n>=minQuantity
-                        and (search==""or string.find(lower,search,1,true))and (exclude==""or not string.find(lower,exclude,1,true))then
+                        and (not onlySelected or selectedNames[lower]or id and selectedNames["item #"..tostring(id)])and (search==""or string.find(lower,search,1,true))and (exclude==""or not string.find(lower,exclude,1,true))then
                         table.insert(candidates,{Object=x,Part=p,Pos=pos,Category=cat,Name=name,Distance=dist,Quantity=n})
                     end
+                end
                 end
             end
         end
@@ -137,11 +199,12 @@ local function lootUpdate()
         local q=candidates[i];local m=lootMarks[q.Object]
         if not m then
             local g=M("BillboardGui",D.Gui,{Name="LootLabel",Size=UDim2.fromOffset(320,60),AlwaysOnTop=true,MaxDistance=0})
-            m={Gui=g,Label=M("TextLabel",g,{BackgroundTransparency=1,Size=UDim2.fromScale(1,1),TextStrokeTransparency=.2,TextWrapped=true,Font=Enum.Font.GothamBold})};lootMarks[q.Object]=m
+            m={Gui=g,Label=M("TextLabel",g,{BackgroundTransparency=1,Size=UDim2.fromScale(1,1),TextStrokeTransparency=1,TextWrapped=true,Font=Enum.Font.Arial})};lootMarks[q.Object]=m
         end
         m.Gui.Adornee=q.Part;m.Gui.StudsOffsetWorldSpace=q.Pos-q.Part.Position+Vector3.new(0,1.5,0)
         m.Label.Text=string.format("%s x%d\n%d m",q.Name,q.Quantity,math.floor(q.Distance+.5))
         m.Label.TextSize=lootText;m.Label.TextColor3=D.Palette[colors[q.Category]].Color
+        m.Label.Position=UDim2.fromOffset(lootX,lootY)
     end
 end
 local function sceneRoots(kind)
@@ -191,17 +254,30 @@ local function lightSet(property,value,active)
     elseif s then if Lighting[property]==s.Last then Lighting[property]=s.Original end;saved.Light[property]=nil end
 end
 function E.Update()
-    lootUpdate()
+    lootElapsed=lootElapsed+.15
+    if lootElapsed>=.75 then
+        lootElapsed=0;lootUpdate()
+        if refreshPicker and D.UI.Open and D.UI.Active=="Loot"then refreshPicker()end
+    end
     E.LightUpdate()
 end
 function E.LightUpdate()
     lightSet("ClockTime",clock,modes.Time)
     for k,v in pairs({Brightness=2,Ambient=Color3.new(1,1,1),OutdoorAmbient=Color3.new(1,1,1),GlobalShadows=false,ExposureCompensation=0})do lightSet(k,v,modes.Bright)end
+    lightSet("FogStart",1000000,modes.NoFog);lightSet("FogEnd",1000000,modes.NoFog)
+    if modes.NoFog then
+        for _,x in ipairs(Lighting:GetDescendants())do if x:IsA("Atmosphere")then
+            local s=fogSaved[x];if not s then s={Density=x.Density,Haze=x.Haze};fogSaved[x]=s end
+            x.Density=0;x.Haze=0
+        end end
+    else
+        for x,s in pairs(fogSaved)do if x.Parent then if x.Density==0 then x.Density=s.Density end;if x.Haze==0 then x.Haze=s.Haze end end;fogSaved[x]=nil end
+    end
 end
 function E.Inspect()
     local count=0;for _ in pairs(lootMarks)do count=count+1 end
     local originals={};for k,s in pairs(saved.Light)do originals[k]=s.Original end
-    return {DistanceUnit="m",StudsPerMeter=D.Units(),TextSize=E.TextSize,BoxStyle=E.BoxStyle,Fill=E.Fill,HP=E.HP,Loot=lootOn,LootCount=count,Clock=Lighting.ClockTime,TimeLock=modes.Time,Fullbright=modes.Bright,LightingOriginal=originals}
+    return {DistanceUnit="m",StudsPerMeter=D.Units(),TextSize=E.TextSize,BoxStyle=E.BoxStyle,Fill=E.Fill,HP=E.HP,Loot=lootOn,LootCount=count,Clock=Lighting.ClockTime,TimeLock=modes.Time,Fullbright=modes.Bright,NoFog=modes.NoFog,LightingOriginal=originals}
 end
 function E.Action(action,value)
     if action=="Units"then local n=tonumber(value);if n and n==n and math.abs(n)<math.huge then D.SetUnits(math.clamp(n,1,20))end
@@ -217,39 +293,97 @@ function E.Action(action,value)
     else return false end
     return true
 end
+page,groupName,column="Config","Units",1
 numberRow("Studs per meter",D.Units(),1,20,function(n)D.SetUnits(n)end)
+page,groupName,column="Visuals","Character appearance",1
+ D.UI.Toggle("Visuals","Tracers","Lines from crosshair",false,function(v)E.Tracers=v end,2,"Tracers")
+ D.UI.Number("Visuals","Tracers","Nearest players",3,1,12,1,function(v)E.TracerCount=v end,2,"TracerCount")
+ D.UI.Color("Visuals","Tracers","Line color #RRGGBB","#B464FF",function(v)E.TracerColor=v end,2,"TracerTint")
 numberRow("Character text size",14,10,30,function(n)E.Action("TextSize",n)end)
-row("Reference FOV circle: OFF",function(b)circleOn=not circleOn;b.Text="Reference FOV circle: "..(circleOn and "ON"or "OFF")end)
-numberRow("Reference FOV radius (px)",100,20,600,function(n)circleRadius=n end)
+page,groupName,column="Aimbot","Selection FOV",3
+row("Shared FOV circle: OFF",function(b)circleOn=not circleOn;b.Text="Reference FOV circle: "..(circleOn and "ON"or "OFF")end)
+numberRow("Shared FOV radius (px)",100,20,600,function(n)circleRadius=n end)
+D.UI.Color("Aimbot","Selection FOV","FOV color #RRGGBB","#FFFFFF",function(c)E.FOVColor=c end,3,"FOVTint")
+page,groupName,column="Visuals","Character appearance",1
+numberRow("Label X offset (px)",0,-500,500,function(n)E.TextX=n end)
+numberRow("Label Y offset (px)",0,-500,500,function(n)E.TextY=n end)
+numberRow("Fill transparency",.7,0,1,function(n)E.FillAlpha=n end)
+numberRow("Outline transparency",0,0,1,function(n)E.OutlineAlpha=n end)
 row("Frame: OFF",function(b)E.BoxStyle=(E.BoxStyle+1)%3;b.Text="Frame: "..({"OFF","Box","Corners"})[E.BoxStyle+1]end)
 row("Character fill: ON",function(b)E.Fill=not E.Fill;b.Text="Character fill: "..(E.Fill and "ON"or "OFF")end)
 row("HP if available: OFF",function(b)E.HP=not E.HP;b.Text="HP if available: "..(E.HP and "ON"or "OFF")end)
 E.Sections.Loot=y
+page,groupName,column="Loot","General",1
 row("Loot ESP: OFF",function(b)lootOn=not lootOn;b.Text="Loot ESP: "..(lootOn and "ON"or "OFF");lootUpdate()end)
 numberRow("Loot radius (m)",75,5,1000,function(n)lootRadius=n end)
 numberRow("Loot text size",14,10,30,function(n)lootText=n end)
+numberRow("Loot text X (px)",0,-500,500,function(n)lootX=n end)
+numberRow("Loot text Y (px)",0,-500,500,function(n)lootY=n end)
 numberRow("Maximum loot labels",300,25,2000,function(n)lootLimit=math.floor(n)end)
 numberRow("Minimum quantity",1,1,1000,function(n)minQuantity=n end)
 textRow("Include name or Item #ID",function(s)search=s end)
 textRow("Exclude name or Item #ID",function(s)exclude=s end)
-for _,cat in ipairs(categories)do local key=cat
+for i,cat in ipairs(categories)do local key=cat
+    page,groupName,column="Loot",cat,i%2+2
     row(key..": ON",function(b)filters[key]=not filters[key];b.Text=key..": "..(filters[key]and "ON"or "OFF")end)
     numberRow(key.." radius (m)",75,5,1000,function(n)ranges[key]=n end)
     row(key.." color",function(b)colors[key]=colors[key]%#D.Palette+1;b.Text=key..": "..D.Palette[colors[key]].Name end)
 end
+page,groupName,column="Loot","Specific items",1
+selectionButton=row("Selected items only: OFF",function(b)onlySelected=not onlySelected;b.Text="Selected items only: "..(onlySelected and "ON"or "OFF");lootUpdate()end)
+refreshPicker=D.UI.Multi("Loot","Specific items",names,selectedNames,1,function()
+    onlySelected=true;selectionButton.Text="Selected items only: ON";lootUpdate()
+end)
 E.Sections.World=y
-for _,kind in ipairs({"Leaves","Bushes","Zoom","Time","Bright"})do local k=kind
-    local label=({Leaves="Hide leaves",Bushes="Hide bushes",Zoom="Zoom",Time="Lock time",Bright="Fullbright"})[k]
+page,groupName,column="World","Environment",1
+for _,kind in ipairs({"Leaves","Bushes","Zoom","Time","Bright","NoFog"})do local k=kind
+    local label=({Leaves="Hide leaves",Bushes="Hide bushes",Zoom="Zoom",Time="Lock time",Bright="Fullbright",NoFog="NoFog"})[k]
     row(label..": OFF",function(b)setScene(k,not modes[k]);b.Text=label..": "..(modes[k]and "ON"or "OFF")end)
 end
 numberRow("Zoom FOV",40,15,100,function(n)fov=n end)
 numberRow("Time of day (0-24)",12,0,24,function(n)clock=n end)
-D.Body.CanvasSize=UDim2.fromOffset(0,y+8)
+
 function E.Cleanup()
     stopped=true;for _,k in ipairs({"Leaves","Bushes"})do modes[k]=false;restoreParts(k)end;restoreZoom()
+    modes.NoFog=false;for x,s in pairs(fogSaved)do if x.Parent then if x.Density==0 then x.Density=s.Density end;if x.Haze==0 then x.Haze=s.Haze end end end;table.clear(fogSaved)
     for k,s in pairs(saved.Light)do if Lighting[k]==s.Last then Lighting[k]=s.Original end end
     for x in pairs(lootMarks)do eraseLoot(x)end
     overlay:Destroy()
+end
+function E.Export()
+    return {TextSize=E.TextSize,BoxStyle=E.BoxStyle,Fill=E.Fill,FillAlpha=E.FillAlpha,OutlineAlpha=E.OutlineAlpha,HP=E.HP,TextX=E.TextX or 0,TextY=E.TextY or 0,
+        Modes=modes,FOV=fov,Clock=clock,Loot=lootOn,LootRadius=lootRadius,LootText=lootText,LootLimit=lootLimit,Search=search,Exclude=exclude,MinimumQuantity=minQuantity,
+        Filters=filters,Colors=colors,Ranges=ranges,Selected=selectedNames,OnlySelected=onlySelected,Circle=circleOn,CircleRadius=circleRadius,LootX=lootX,LootY=lootY}
+end
+function E.Import(data)
+    if type(data)~="table"then return end
+    local function number(key,low,high,old)local n=data[key];return type(n)=="number"and n==n and math.abs(n)<math.huge and math.clamp(n,low,high)or old end
+    E.TextSize=number("TextSize",10,30,E.TextSize);E.BoxStyle=math.floor(number("BoxStyle",0,2,E.BoxStyle))
+    E.FillAlpha=number("FillAlpha",0,1,E.FillAlpha);E.OutlineAlpha=number("OutlineAlpha",0,1,E.OutlineAlpha)
+    E.TextX=number("TextX",-500,500,0);E.TextY=number("TextY",-500,500,0)
+    if type(data.Fill)=="boolean"then E.Fill=data.Fill end;if type(data.HP)=="boolean"then E.HP=data.HP end
+    if type(data.Loot)=="boolean"then lootOn=data.Loot end
+    if type(data.OnlySelected)=="boolean"then onlySelected=data.OnlySelected end
+    lootRadius=number("LootRadius",5,1000,lootRadius);lootText=number("LootText",10,30,lootText);lootLimit=math.floor(number("LootLimit",25,2000,lootLimit))
+    lootX=number("LootX",-500,500,0);lootY=number("LootY",-500,500,0);minQuantity=number("MinimumQuantity",1,1000,minQuantity)
+    fov=number("FOV",15,100,fov);clock=number("Clock",0,24,clock);circleRadius=number("CircleRadius",20,600,circleRadius)
+    if type(data.Circle)=="boolean"then circleOn=data.Circle end
+    if type(data.Search)=="string"then search=string.sub(data.Search,1,200)end;if type(data.Exclude)=="string"then exclude=string.sub(data.Exclude,1,200)end
+    for _,key in ipairs(categories)do
+        if type(data.Filters)=="table"and type(data.Filters[key])=="boolean"then filters[key]=data.Filters[key]end
+        if type(data.Ranges)=="table"and type(data.Ranges[key])=="number"then ranges[key]=math.clamp(data.Ranges[key],5,1000)end
+        if type(data.Colors)=="table"and type(data.Colors[key])=="number"then colors[key]=math.clamp(math.floor(data.Colors[key]),1,#D.Palette)end
+    end
+    if type(data.Selected)=="table"then table.clear(selectedNames);for key,v in pairs(data.Selected)do if type(key)=="string"and v==true then selectedNames[key]=true end end end
+    if type(data.Modes)=="table"then for k in pairs(modes)do if type(data.Modes[k])=="boolean"then setScene(k,data.Modes[k])end end end
+    for _,row in ipairs(rowRecords)do
+        local base=row.Base:match("^(.-):")or row.Base
+        local values={Frame=({"OFF","Box","Corners"})[E.BoxStyle+1],["Character fill"]=E.Fill and "ON"or "OFF",["HP if available"]=E.HP and "ON"or "OFF",
+            ["Loot ESP"]=lootOn and "ON"or "OFF",["Selected items only"]=onlySelected and "ON"or "OFF",["Shared FOV circle"]=circleOn and "ON"or "OFF"}
+        for _,cat in ipairs(categories)do values[cat]=filters[cat]and "ON"or "OFF"end
+        for k,label in pairs({Leaves="Hide leaves",Bushes="Hide bushes",Zoom="Zoom",Time="Lock time",Bright="Fullbright",NoFog="NoFog"})do values[label]=modes[k]and "ON"or "OFF"end
+        if values[base]then row.Button.Text=base..": "..values[base]end
+    end
 end
 return E
 end

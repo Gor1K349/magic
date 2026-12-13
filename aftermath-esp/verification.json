@@ -1,0 +1,85 @@
+{
+  "PlaceId": 112237800564065,
+  "Build": 353,
+  "Method": "Live Potassium client; shared UI handlers and instance property checks; no screenshot verification",
+  "Result": {
+    "Before": {
+      "Enabled": false,
+      "Radius": 1500,
+      "Targets": [],
+      "Build": 353
+    },
+    "Off": {
+      "Enabled": false,
+      "Radius": 25,
+      "Targets": [],
+      "Build": 353
+    },
+    "Checks": {
+      "NoHighlightResidue": true,
+      "Adornees": true,
+      "GUIRemoved": true,
+      "NoMarksWhenOff": true,
+      "NarrowFilter": true,
+      "RangeFilter": true,
+      "TargetsFound": true,
+      "DistanceOnlyLabels": true
+    },
+    "Wide": {
+      "Enabled": true,
+      "Radius": 5000,
+      "Targets": [
+        {
+          "HighlightParent": "Workspace.{32163934-D1F7-40F6-994C-94134061B89C}",
+          "Model": "{32163934-D1F7-40F6-994C-94134061B89C}",
+          "Distance": 2167.521240234375,
+          "Text": "2168 studs",
+          "BillboardAdornee": "Workspace.{32163934-D1F7-40F6-994C-94134061B89C}.HumanoidRootPart"
+        },
+        {
+          "HighlightParent": "Workspace.{10776E0B-4A9C-4F16-AD34-5B208C21564C}",
+          "Model": "{10776E0B-4A9C-4F16-AD34-5B208C21564C}",
+          "Distance": 160.75,
+          "Text": "161 studs",
+          "BillboardAdornee": "Workspace.{10776E0B-4A9C-4F16-AD34-5B208C21564C}.HumanoidRootPart"
+        },
+        {
+          "HighlightParent": "Workspace.{B4FD3595-373D-4652-90E7-154C60422264}",
+          "Model": "{B4FD3595-373D-4652-90E7-154C60422264}",
+          "Distance": 2155.12060546875,
+          "Text": "2155 studs",
+          "BillboardAdornee": "Workspace.{B4FD3595-373D-4652-90E7-154C60422264}.HumanoidRootPart"
+        },
+        {
+          "HighlightParent": "Workspace.{F3C43246-668B-454C-B889-C787C1DC80B2}",
+          "Model": "{F3C43246-668B-454C-B889-C787C1DC80B2}",
+          "Distance": 2246.09375,
+          "Text": "2246 studs",
+          "BillboardAdornee": "Workspace.{F3C43246-668B-454C-B889-C787C1DC80B2}.HumanoidRootPart"
+        },
+        {
+          "HighlightParent": "Workspace.{09A68E77-F5CE-405F-9401-09FA61BF96E6}",
+          "Model": "{09A68E77-F5CE-405F-9401-09FA61BF96E6}",
+          "Distance": 8.170382499694824,
+          "Text": "8 studs",
+          "BillboardAdornee": "Workspace.{09A68E77-F5CE-405F-9401-09FA61BF96E6}.HumanoidRootPart"
+        }
+      ],
+      "Build": 353
+    },
+    "Narrow": {
+      "Enabled": true,
+      "Radius": 25,
+      "Targets": [
+        {
+          "HighlightParent": "Workspace.{09A68E77-F5CE-405F-9401-09FA61BF96E6}",
+          "Model": "{09A68E77-F5CE-405F-9401-09FA61BF96E6}",
+          "Distance": 8.170382499694824,
+          "Text": "8 studs",
+          "BillboardAdornee": "Workspace.{09A68E77-F5CE-405F-9401-09FA61BF96E6}.HumanoidRootPart"
+        }
+      ],
+      "Build": 353
+    }
+  }
+}

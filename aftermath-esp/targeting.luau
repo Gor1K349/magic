@@ -1,0 +1,557 @@
+-- Camera assistance and read-only scene overlays. No shot/remote interception.
+return function(D)
+local M,C,U=D.Make,D.Connect,D.UI
+local P=game:GetService("Players");local I=game:GetService("UserInputService")
+local me=P.LocalPlayer
+local F={Aim=false,Trigger=false,LeadPoint=false,Skeleton=false,Info=false,Visibility=false,Cars=false,AutoPrediction=true,RequireHold=false,Scanner=false,ScannerX=20,ScannerY=300,ScannerRange=500,
+    Smooth=8,VelocityResponse=8,LeadMs=0,BulletSpeed=0,Drop=0,Reaction=120,TriggerDelay=160,
+    Range=250,Minimum=0,InfoFOV=180,TextSize=14,TextX=0,TextY=0,TargetPart="Head",IndependentTrigger=false,TriggerFOV=35,
+    InfoX=24,InfoY=120,WeaponChams=false,WeaponAlpha=0,WeaponMaterial=false,WeaponColor=2,CarRange=500}
+local samples,lines,cars,weaponSaved={},{},{},{}
+local stopped=false;local selected,selectedAt,lastShot=nil,0,-math.huge
+local published={Visible=nil,Target=false,Reason="No target"}
+local rayCount,selectionCount=0,0
+local automatic={Name="No weapon",Speed=0,Gravity=0,Valid=false,Ammo=nil,Reserve=nil,Reason="No weapon reference"}
+local autoText,aimStatus,triggerStatus
+local weaponTint
+local aimRotation,lastAimPoint
+local ballisticHelper
+local activeDefinition
+local staffOn=false;local manualStaff={}
+local playerList
+local owners,localBody,localCollider,playerPositions={},nil,nil,{}
+local selfReference=M("ObjectValue",D.Gui,{Name="LocalBody"})
+function F.RememberSelf(model)
+    if typeof(model)=="Instance"and model:IsA("Model")and model.Parent==workspace and model:FindFirstChild("HumanoidRootPart")then localBody=model;selfReference.Value=model end
+end
+F.RememberSelf(D.CarrySelf)
+task.spawn(function()
+    local root=game.ReplicatedStorage:FindFirstChild("CustomCharacter");local module=root and root:FindFirstChild("PlayerList")
+    if module then local ok,t=pcall(require,module);if ok and type(t)=="table"and type(t.GetCharacterFromPlayer)=="function"then playerList=t end end
+end)
+function F.RefreshIdentity()
+    if not playerList then return end
+    local previousCollider=localCollider
+    local colliders={};localCollider=nil;table.clear(playerPositions)
+    if playerList then for _,p in ipairs(P:GetPlayers())do
+        local ok,entity=pcall(playerList.GetCharacterFromPlayer,playerList,p)
+        local part=ok and typeof(entity)=="Instance"and (entity:FindFirstChild("ServerCollider")or entity:FindFirstChild("TouchPart"))
+        if not part and p==me and workspace.CurrentCamera then part=workspace.CurrentCamera:FindFirstChild("ReplicationPart_"..tostring(me.UserId))end
+        if part and part:IsA("BasePart")then table.insert(colliders,{Player=p,Part=part});playerPositions[p]=part.Position;if p==me then localCollider=part end end
+    end end
+    local resolved={}
+    if localBody and not localBody.Parent then localBody=nil end
+    if localCollider and previousCollider and previousCollider~=localCollider then localBody=nil end
+    if localBody and localCollider then local r=localBody:FindFirstChild("HumanoidRootPart");if not r or (r.Position-localCollider.Position).Magnitude>8 then localBody=nil end end
+    -- This build renders separate, anonymous models. Match only a nearby unique collider.
+    for _,model in ipairs(workspace:GetChildren())do
+        local r=model:IsA("Model")and model:FindFirstChild("HumanoidRootPart")
+        if r and r:IsA("BasePart")and model:FindFirstChildOfClass("AnimationController")then
+            local best,nextBest,candidate=math.huge,math.huge,nil
+            for _,entry in ipairs(colliders)do local delta=r.Position-entry.Part.Position
+                if Vector2.new(delta.X,delta.Z).Magnitude<=2.5 and math.abs(delta.Y)<=5 then
+                    local d=delta.Magnitude;if d<best then nextBest=best;best=d;candidate=entry.Player else nextBest=math.min(nextBest,d)end
+                end
+            end
+            if candidate and nextBest-best>.75 then resolved[model]=candidate;if candidate==me then localBody=model end end
+        end
+    end
+    owners=resolved
+    if localBody and resolved[localBody]and resolved[localBody]~=me then localBody=nil end
+    selfReference.Value=localBody
+end
+function F.IsSelf(c)return c==me.Character or c==localBody or owners[c]==me end
+task.spawn(function()
+    local system=game:GetService("ReplicatedStorage"):FindFirstChild("GunSystem")
+    local library=system and system:FindFirstChild("GunLibrary");local module=library and library:FindFirstChild("BulletModule")
+    if module then local ok,v=pcall(require,module);if ok and type(v)=="table"then ballisticHelper=v end end
+end)
+local function value(x)
+    if x and (x:IsA("NumberValue")or x:IsA("IntValue")or x:IsA("BoolValue")or x:IsA("StringValue"))then return x.Value end
+end
+local function weaponProfile()
+    local selectedRef=me:FindFirstChild("CurrentSelectedObject")
+    local inventory=selectedRef and selectedRef:IsA("ObjectValue")and selectedRef.Value
+    local definition=inventory
+    for _=1,4 do if definition and definition:IsA("ObjectValue")then definition=definition.Value else break end end
+    local stats=definition and definition:FindFirstChild("Stats")
+    activeDefinition=definition
+    local bullet=stats and stats:FindFirstChild("BulletSettings")
+    local speed=value(bullet and bullet:FindFirstChild("BulletSpeed"))
+    local melee=value(stats and stats:FindFirstChild("Melee"))
+    local gravity=value(bullet and bullet:FindFirstChild("BulletGravity"))
+    local acceleration=0;local helperValid=false
+    if ballisticHelper and definition then
+        local okSpeed,s=pcall(ballisticHelper.GetBulletSpeed,ballisticHelper,definition)
+        local okGravity,g=pcall(ballisticHelper.GetBulletGravity,ballisticHelper,definition)
+        if okSpeed and okGravity and type(s)=="number"and s>0 and s<1000000 and type(g)=="number"and g==g and math.abs(g)<100000 then
+            speed=s;acceleration=g;helperValid=true
+        end
+    end
+    automatic={Name=tostring(value(definition and definition:FindFirstChild("DisplayName"))or (definition and definition.Name)or "No weapon"),
+        Speed=melee==true and 0 or (type(speed)=="number"and speed or 0),Gravity=acceleration,
+        Valid=helperValid and melee~=true,Ammo=value(inventory and inventory:FindFirstChild("BulletsInMagazine")),
+        Reserve=value(inventory and inventory:FindFirstChild("BulletsInReserve")),Reloading=inventory and inventory:GetAttribute("Reloading")==true,
+        Reason=melee==true and "Melee: ballistic prediction disabled"or helperValid and "Game ballistic helper / active GunData"or "Waiting for verified ballistic profile"}
+    if autoText then autoText.Text=string.format("Auto weapon: %s\nSpeed: %.0f studs/s | ammo %s\n%s",automatic.Name,automatic.Speed,tostring(automatic.Ammo or "n/a"),automatic.Reason)end
+end
+local cachedTarget,cachedNearby,cachedTrigger,selectionElapsed,carElapsed=nil,nil,nil,0,0
+local layer=M("Frame",D.Gui,{Name="TargetingLayer",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Active=false,ZIndex=2})
+local function label(text,x,y,w,h)
+    return M("TextLabel",layer,{Text=text,Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundTransparency=1,
+        Font=Enum.Font.Arial,TextSize=14,TextColor3=Color3.new(1,1,1),TextStrokeTransparency=1,TextXAlignment=Enum.TextXAlignment.Left,TextWrapped=true})
+end
+local visibleText=label("",0,0,200,24)
+local scanText=label("",20,300,400,200);scanText.Visible=false;scanText.RichText=true;scanText.Font=Enum.Font.Code;scanText.TextYAlignment=Enum.TextYAlignment.Top
+scanText.BackgroundTransparency=.15;scanText.BackgroundColor3=Color3.fromRGB(10,9,15)
+local rarityFilters={};for _,r in ipairs({"Unique","Exclusive","Mythic","Legendary","Epic","Rare","Uncommon","Common","Crafted","Freebie","Unknown"})do rarityFilters[r]=true end
+local scannerElapsed=0
+local function escape(s)return tostring(s):gsub("&","&amp;"):gsub("<","&lt;"):gsub(">","&gt;")end
+local function updateScanner()
+    scanText.Visible=F.Scanner;if not F.Scanner then return end
+    local cam=workspace.CurrentCamera;if not cam then return end
+    local rows={"ITEM SCANNER / replicated equipment"};local near={}
+    for p,pos in pairs(playerPositions)do if p~=me then local d=(pos-cam.CFrame.Position).Magnitude/D.Units();if d<=F.ScannerRange then table.insert(near,{Player=p,Distance=d})end end end
+    table.sort(near,function(a,b)return a.Distance<b.Distance end)
+    for _,entry in ipairs(near)do local names={}
+        for _,item in ipairs(D.Items.Read(entry.Player))do if rarityFilters[item.Rarity]~=false then
+            table.insert(names,"["..item.Rarity.."] "..item.Name)
+        end end
+        if #names>0 then table.insert(rows,"@"..entry.Player.Name..string.format(" (%.0f m)",entry.Distance))
+            for _,name in ipairs(names)do table.insert(rows,"  "..name);if #rows>=22 then break end end
+        end
+        if #rows>=22 then break end
+    end
+    if #rows==1 then table.insert(rows,"No matching replicated items in range")end
+    for i,v in ipairs(rows)do rows[i]=escape(v)end
+    scanText.Text=table.concat(rows,"\n");scanText.Position=UDim2.fromOffset(F.ScannerX,F.ScannerY);scanText.Size=UDim2.fromOffset(450,#rows*17+12);scanText.TextSize=F.TextSize
+end
+local card=M("Frame",layer,{BackgroundColor3=Color3.fromRGB(13,11,23),BorderSizePixel=1,BorderColor3=Color3.fromRGB(155,70,230),Size=UDim2.fromOffset(260,126),Visible=false})
+local cardText=M("TextLabel",card,{Size=UDim2.new(1,-16,1,-12),Position=UDim2.fromOffset(8,6),BackgroundTransparency=1,TextWrapped=true,
+    TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top,Font=Enum.Font.Code,TextSize=13,TextColor3=Color3.new(1,1,1)})
+local lead=M("Frame",layer,{Size=UDim2.fromOffset(8,8),AnchorPoint=Vector2.new(.5,.5),BackgroundColor3=Color3.fromRGB(245,210,70),BorderSizePixel=1,Visible=false})
+local triggerCircle=M("Frame",layer,{BackgroundTransparency=1,AnchorPoint=Vector2.new(.5,.5),Visible=false})
+M("UICorner",triggerCircle,{CornerRadius=UDim.new(1,0)});M("UIStroke",triggerCircle,{Color=Color3.fromRGB(245,180,60),Thickness=1})
+local notifications={}
+local feed=label("",20,40,450,100);feed.Font=Enum.Font.Code;feed.TextYAlignment=Enum.TextYAlignment.Top
+feed.Visible=false;feed.BackgroundColor3=Color3.fromRGB(13,11,23);feed.BackgroundTransparency=.12;feed.BorderSizePixel=1;feed.BorderColor3=Color3.fromRGB(155,70,230)
+local notificationOn=false;local notificationSources=0
+local function notify(s)
+    table.insert(notifications,{Time=os.clock(),Text=s});while #notifications>5 do table.remove(notifications,1)end
+end
+local function rig(c)
+    if not c:IsA("Model")or c.Parent~=workspace then return nil end
+    local h=c:FindFirstChild("Head");local r=c:FindFirstChild("HumanoidRootPart")
+    if c:FindFirstChildOfClass("AnimationController")and h and h:IsA("BasePart")and r and r:IsA("BasePart")then return h,r end
+end
+local function visible(c,pos,origin)
+    rayCount=rayCount+1
+    local params=RaycastParams.new();params.FilterType=Enum.RaycastFilterType.Exclude
+    local exclude={workspace.CurrentCamera}
+    if me.Character then table.insert(exclude,me.Character)end
+    if localBody then table.insert(exclude,localBody)end
+    if localCollider and localCollider.Parent then table.insert(exclude,localCollider.Parent)end
+    params.FilterDescendantsInstances=exclude
+    local hit=workspace:Raycast(origin,pos-origin,params)
+    return hit==nil or hit.Instance:IsDescendantOf(c)
+end
+local function owner(c)
+    if owners[c]then return owners[c]end
+    local id=c:GetAttribute("UserId")or c:GetAttribute("OwnerUserId")
+    if type(id)=="number"then return P:GetPlayerByUserId(id)end
+    local v=c:FindFirstChild("Player")or c:FindFirstChild("Owner")
+    if v and v:IsA("ObjectValue")and v.Value and v.Value:IsA("Player")then return v.Value end
+end
+-- Positive intercept root; returns nil when the configured projectile cannot catch the target.
+function F.Intercept(relative,velocity,speed)
+    if speed<=0 then return nil end
+    local a=velocity:Dot(velocity)-speed*speed;local b=2*relative:Dot(velocity);local c=relative:Dot(relative)
+    if math.abs(a)<1e-6 then if math.abs(b)<1e-6 then return nil end;local t=-c/b;return t>0 and t or nil end
+    local disc=b*b-4*a*c;if disc<0 then return nil end
+    local t1=(-b-math.sqrt(disc))/(2*a);local t2=(-b+math.sqrt(disc))/(2*a)
+    if t1>0 and t2>0 then return math.min(t1,t2)end
+    return t1>0 and t1 or (t2>0 and t2 or nil)
+end
+local function predict(c,pos,cam)
+    local v=samples[c]and samples[c].Velocity or Vector3.zero
+    local time=F.LeadMs/1000
+    local speed=F.AutoPrediction and automatic.Speed or F.BulletSpeed*D.Units()
+    if F.AutoPrediction and not automatic.Valid then return nil end
+    if speed>0 then local solved=F.Intercept(pos-cam.CFrame.Position,v,speed);if not solved then return nil end;time=time+solved end
+    time=math.min(time,2)
+    local drop=.5*F.Drop*D.Units()*time*time
+    if F.AutoPrediction then
+        if not ballisticHelper or not activeDefinition then return nil end
+        local ok,measured=pcall(ballisticHelper.GetBulletDrop,ballisticHelper,activeDefinition,speed*time)
+        if not ok or type(measured)~="number"or measured~=measured or math.abs(measured)>100000 then return nil end
+        drop=measured
+    end
+    return pos+v*time+Vector3.yAxis*drop
+end
+local function choose(cam,radius,needVisible)
+    selectionCount=selectionCount+1
+    local center=cam.ViewportSize*.5;local best,bestD
+    for c in pairs(samples)do
+        local h,r=rig(c)
+        if h then
+            local distance=(r.Position-cam.CFrame.Position).Magnitude/D.Units()
+            local own=F.IsSelf(c)or owner(c)==me
+            if not own and distance>=F.Minimum and distance<=F.Range then
+                local part=F.TargetPart=="Head"and h or c:FindFirstChild("UpperTorso")or r
+                local p,onScreen=cam:WorldToViewportPoint(part.Position)
+                if onScreen and p.Z>0 then
+                    local delta=(Vector2.new(p.X,p.Y)-center).Magnitude
+                    if delta<=radius and (not bestD or delta<bestD)then
+                        local seen=visible(c,part.Position,cam.CFrame.Position)
+                        if not needVisible or seen then best={Model=c,Part=part,Position=part.Position,Visible=seen,Distance=distance};bestD=delta end
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+function F.InFOV(cam,position,radius)
+    local p,on=cam:WorldToViewportPoint(position)
+    return on and p.Z>0 and (Vector2.new(p.X,p.Y)-cam.ViewportSize*.5).Magnitude<=radius
+end
+local function pauseReason()
+    if me:GetAttribute("Dead")==true then return "Character dead: paused"end
+    if U.MenuActive()then return "Menu open: paused"end
+    if not U.Focused then return "Game window inactive"end
+    if U.FreeCursor then return "Free cursor: paused"end
+    if I:GetFocusedTextBox()then return "Text input: paused"end
+    if I.MouseBehavior==Enum.MouseBehavior.Default then return "Game cursor released: paused"end
+end
+local function activated(id)
+    if pauseReason()then return false end
+    return not F.RequireHold or U.Held(id)
+end
+local bonePairs={{"Head","UpperTorso"},{"UpperTorso","LowerTorso"},{"UpperTorso","LeftUpperArm"},{"LeftUpperArm","LeftLowerArm"},{"LeftLowerArm","LeftHand"},
+    {"UpperTorso","RightUpperArm"},{"RightUpperArm","RightLowerArm"},{"RightLowerArm","RightHand"},{"LowerTorso","LeftUpperLeg"},{"LeftUpperLeg","LeftLowerLeg"},{"LeftLowerLeg","LeftFoot"},
+    {"LowerTorso","RightUpperLeg"},{"RightUpperLeg","RightLowerLeg"},{"RightLowerLeg","RightFoot"}}
+local function drawLine(f,a,b)
+    local delta=b-a;f.Size=UDim2.fromOffset(delta.Magnitude,1);f.Position=UDim2.fromOffset((a.X+b.X)/2,(a.Y+b.Y)/2)
+    f.Rotation=math.deg(math.atan2(delta.Y,delta.X));f.Visible=true
+end
+local function skeletons(cam)
+    for c,segments in pairs(lines)do if not samples[c]or not F.Skeleton then for _,l in ipairs(segments)do l:Destroy()end;lines[c]=nil end end
+    if not F.Skeleton then return end
+    for c in pairs(samples)do
+        local segments=lines[c]or {};lines[c]=segments
+        for index,pair in ipairs(bonePairs)do
+            local f=segments[index];if not f then f=M("Frame",layer,{AnchorPoint=Vector2.new(.5,.5),BorderSizePixel=0,BackgroundColor3=Color3.new(1,1,1),Visible=false});segments[index]=f end
+            local a,b=c:FindFirstChild(pair[1]),c:FindFirstChild(pair[2]);f.Visible=false
+            if a and b and a:IsA("BasePart")and b:IsA("BasePart")then
+                local p,ok=cam:WorldToViewportPoint(a.Position);local q,ok2=cam:WorldToViewportPoint(b.Position)
+                if ok and ok2 and p.Z>0 and q.Z>0 then drawLine(f,Vector2.new(p.X,p.Y),Vector2.new(q.X,q.Y))end
+            end
+        end
+    end
+end
+local function field(x,names)
+    if not x then return nil end
+    for _,name in ipairs(names)do local a=x:GetAttribute(name);if type(a)=="string"or type(a)=="number"then return a end;local v=x:FindFirstChild(name);if v and (v:IsA("StringValue")or v:IsA("NumberValue")or v:IsA("IntValue"))then return v.Value end end
+end
+local function info(target)
+    card.Visible=F.Info and target~=nil;card.Position=UDim2.fromOffset(F.InfoX,F.InfoY)
+    if not card.Visible then return end
+    local p=owner(target.Model);local weapon
+    if p then local selectedWeapon=p:FindFirstChild("CurrentSelectedObject");if selectedWeapon and selectedWeapon:IsA("ObjectValue")then weapon=selectedWeapon.Value end end
+    local name=p and p.Name or "Identity unavailable"
+    local definition=weapon;if definition and definition:IsA("ObjectValue")then definition=definition.Value end
+    local weaponName=field(definition,{"DisplayName","ItemName","Name"})
+    local ammo=field(weapon,{"BulletsInMagazine","Ammo","AmmoInMag","CurrentAmmo","MagazineAmmo"})
+    local rows={name..string.format(" | %.0f m",target.Distance)}
+    if p then
+        local active=D.Items.Equipped(p)
+        table.insert(rows,"In hand: "..(active and active.Name or "n/a"))
+        for _,entry in ipairs(D.Items.Read(p))do
+            if entry.Source=="GunInventory"then table.insert(rows,string.format("%s [%s | %s]",entry.Name,tostring(entry.Ammo or "?"),tostring(entry.Reserve or "?")))
+            elseif entry.Slot=="Hat"or entry.Slot=="Vest"or entry.Slot=="Backpack"then table.insert(rows,entry.Slot..": "..entry.Name)end
+            if #rows>=8 then break end
+        end
+    else table.insert(rows,"Player identity unavailable")end
+    table.insert(rows,target.Visible and "VISIBLE"or "NOT VISIBLE")
+    card.Size=UDim2.fromOffset(320,16+#rows*18);cardText.Text=table.concat(rows,"\n")
+end
+local function weaponChams()
+    local cam=workspace.CurrentCamera;local weapon=cam and cam:FindFirstChild("CurrentWeapon")
+    for p,s in pairs(weaponSaved)do
+        if not F.WeaponChams or not p.Parent or not weapon or not p:IsDescendantOf(weapon)then
+            if p.Parent then if p.Color==s.LastColor then p.Color=s.Color end;if p.Material==s.LastMaterial then p.Material=s.Material end;if p.Transparency==s.LastAlpha then p.Transparency=s.Alpha end end
+            weaponSaved[p]=nil
+        end
+    end
+    if not F.WeaponChams or not weapon then return end
+    for _,p in ipairs(weapon:GetDescendants())do if p:IsA("BasePart")and (p.Transparency<1 or weaponSaved[p])then
+        local s=weaponSaved[p];if not s then s={Color=p.Color,Material=p.Material,Alpha=p.Transparency};weaponSaved[p]=s end
+        p.Color=weaponTint or D.Palette[F.WeaponColor].Color;p.Material=F.WeaponMaterial and Enum.Material.Neon or Enum.Material.SmoothPlastic;p.Transparency=F.WeaponAlpha
+        s.LastColor=p.Color;s.LastMaterial=p.Material;s.LastAlpha=p.Transparency
+    end end
+end
+local carsOn=false
+local function updateCars()
+    if not F.Cars then for m,b in pairs(cars)do b:Destroy();cars[m]=nil end;return end
+    -- VehicleSeat is a positive signal; scenery meshes called 'Car' are not treated as driveable cars.
+    local seen={}
+    for _,x in ipairs(game:GetService("CollectionService"):GetTagged("VEHICLES"))do if x:IsDescendantOf(workspace)and x:IsA("Model")then seen[x]=true end end
+    local entities=workspace:FindFirstChild("game_assets");entities=entities and entities:FindFirstChild("Entities")
+    if entities then for _,m in ipairs(entities:GetChildren())do if m:IsA("Model")and m:FindFirstChildWhichIsA("VehicleSeat",true)then seen[m]=true end end end
+    for m,b in pairs(cars)do if not seen[m]then b:Destroy();cars[m]=nil end end
+    local cam=workspace.CurrentCamera
+    for m in pairs(seen)do local p=m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart",true);if p and cam then
+        local b=cars[m];if not b then b=M("BillboardGui",D.Gui,{Name="CarESP",AlwaysOnTop=true,Size=UDim2.fromOffset(240,40)});M("TextLabel",b,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Font=Enum.Font.Arial,TextStrokeTransparency=1,TextSize=F.TextSize,TextColor3=Color3.fromRGB(110,220,255)});cars[m]=b end
+        local distance=(p.Position-cam.CFrame.Position).Magnitude/D.Units()
+        b.Enabled=distance<=F.CarRange;b.Adornee=p;b.TextLabel.TextSize=F.TextSize
+        b.TextLabel.Text=string.format("%s | %.0f m",tostring(m:GetAttribute("DisplayName")or m.Name),distance)
+    end end
+end
+function F.Update(dt)
+    weaponProfile()
+    card.BorderColor3=U.Accent or card.BorderColor3;feed.BorderColor3=U.Accent or feed.BorderColor3
+    scannerElapsed=scannerElapsed+(dt or .15);if scannerElapsed>=.75 then scannerElapsed=0;updateScanner()end
+    carElapsed=carElapsed+(dt or .15)
+    if not (F.Aim or F.Trigger or F.LeadPoint or F.Skeleton or F.Info or F.Visibility)then
+        table.clear(samples);cachedTarget=nil;cachedNearby=nil;weaponChams()
+        if carElapsed>=.75 then carElapsed=0;updateCars()end
+        return
+    end
+    local now=os.clock();local active={}
+    for _,c in ipairs(workspace:GetChildren())do local h,r=rig(c);if h and not F.IsSelf(c)then
+        active[c]=true;local old=samples[c]
+        if old then local elapsed=now-old.Time;if elapsed>.001 then local raw=(r.Position-old.Position)/elapsed
+            if raw.Magnitude<500 then old.Velocity=old.Velocity:Lerp(raw,1-math.exp(-F.VelocityResponse*elapsed))else old.Velocity=Vector3.zero end
+            old.Position=r.Position;old.Time=now
+        end else samples[c]={Position=r.Position,Time=now,Velocity=Vector3.zero}end
+    end end
+    for c in pairs(samples)do if not active[c]then samples[c]=nil end end
+    weaponChams();if carElapsed>=.75 then carElapsed=0;updateCars()end
+end
+local pressed=false
+local function release()
+    if pressed and type(mouse1release)=="function"then pcall(mouse1release)end;pressed=false
+end
+function F.Render(dt)
+    local cam=workspace.CurrentCamera;if not cam then release();return end
+    local held=F.Aim and activated("AimHold")
+    if held and aimRotation then cam.CFrame=CFrame.new(cam.CFrame.Position)*aimRotation else aimRotation=nil end
+    local inset=game:GetService("GuiService"):GetGuiInset();layer.Position=UDim2.fromOffset(-inset.X,-inset.Y)
+    local center=cam.ViewportSize*.5;local shared=D.CircleRadius()
+    selectionElapsed=selectionElapsed+dt
+    if selectionElapsed>=.075 then
+        selectionElapsed=0
+        cachedTarget=(F.Aim or F.Trigger or F.LeadPoint)and choose(cam,shared,true)or nil
+        cachedNearby=(F.Info or F.Visibility)and choose(cam,F.InfoFOV,false)or nil
+        cachedTrigger=F.Trigger and F.IndependentTrigger and activated("TriggerHold")and choose(cam,F.TriggerFOV,true)or nil
+    end
+    local target=cachedTarget;local nearby=cachedNearby
+    if target and (not target.Part.Parent or not target.Model.Parent)then target=nil end
+    if target then target.Position=target.Part.Position end
+    if target and (not F.InFOV(cam,target.Position,shared)or not visible(target.Model,target.Position,cam.CFrame.Position))then target=nil;cachedTarget=nil end
+    visibleText.Visible=F.Visibility and nearby~=nil
+    if nearby then visibleText.Text=nearby.Visible and "VISIBLE"or "NOT VISIBLE";visibleText.TextColor3=nearby.Visible and Color3.fromRGB(80,235,115)or Color3.fromRGB(245,70,70)end
+    visibleText.Position=UDim2.fromOffset(center.X-100+F.TextX,center.Y+45+F.TextY);visibleText.TextSize=F.TextSize
+    local ballistic=target and predict(target.Model,target.Position,cam)
+    local predicted=ballistic or (target and target.Position)
+    lead.Visible=F.LeadPoint and ballistic~=nil
+    local targetModel=target and target.Model
+    if targetModel~=selected then selected=targetModel;selectedAt=os.clock()end
+    published={Target=targetModel~=nil,TargetModel=targetModel and targetModel.Name,Visible=target and target.Visible,
+        NearbyVisible=nearby and nearby.Visible,NearbyModel=nearby and nearby.Model.Name,
+        Reason=target and "Visible target in FOV"or "No visible target in FOV",PredictionConfigured=F.AutoPrediction and automatic.Valid or F.LeadMs>0 or F.BulletSpeed>0,NotificationSources=notificationSources}
+    local reason=not F.Aim and "Aim OFF"or pauseReason()or F.RequireHold and not U.Bindings.AimHold and "Assign the aim hold bind"or not held and "Hold the assigned aim bind"or not target and "No visible body in FOV"or "Reaction delay"
+    if held and target and predicted and os.clock()-selectedAt>=F.Reaction/1000 then
+        -- Check the predicted path as well; never aim through an obstacle to the lead point.
+        if visible(target.Model,predicted,cam.CFrame.Position)then
+            local desired=CFrame.lookAt(Vector3.zero,predicted-cam.CFrame.Position)
+            aimRotation=(aimRotation or cam.CFrame.Rotation):Lerp(desired,1-math.exp(-F.Smooth*dt))
+            cam.CFrame=CFrame.new(cam.CFrame.Position)*aimRotation
+            reason=ballistic and ((F.AutoPrediction or F.LeadMs>0 or F.BulletSpeed>0)and "Tracking visible body / prediction"or "Tracking visible body / current position")or "Tracking current position / prediction unavailable"
+            lastAimPoint=predicted;local q=cam:WorldToViewportPoint(predicted);published.RenderAimError=(Vector2.new(q.X,q.Y)-cam.ViewportSize*.5).Magnitude
+        else reason="Predicted path is obstructed"end
+    end
+    if not target or not predicted then aimRotation=nil end
+    published.AimStatus=reason;if aimStatus then aimStatus.Text=reason end
+    info(nearby);skeletons(cam)
+    if ballistic and F.LeadPoint then local p,on=cam:WorldToViewportPoint(ballistic);lead.Visible=on and p.Z>0;lead.Position=UDim2.fromOffset(p.X,p.Y)end
+    triggerCircle.Visible=F.Trigger and F.IndependentTrigger;triggerCircle.Position=UDim2.fromOffset(center.X,center.Y);triggerCircle.Size=UDim2.fromOffset(F.TriggerFOV*2,F.TriggerFOV*2)
+    release()
+    local tt
+    if F.Trigger and activated("TriggerHold")then if F.IndependentTrigger then tt=cachedTrigger else tt=target end end
+    if tt and (not tt.Part.Parent or not F.InFOV(cam,tt.Part.Position,F.IndependentTrigger and F.TriggerFOV or shared)or not visible(tt.Model,tt.Part.Position,cam.CFrame.Position))then tt=nil end
+    local centerHit
+    if tt then local params=RaycastParams.new();params.FilterType=Enum.RaycastFilterType.Exclude;local exclude={cam};if localBody then table.insert(exclude,localBody)end;if localCollider and localCollider.Parent then table.insert(exclude,localCollider.Parent)end;params.FilterDescendantsInstances=exclude
+        rayCount=rayCount+1;centerHit=workspace:Raycast(cam.CFrame.Position,cam.CFrame.LookVector*F.Range*D.Units(),params)
+    end
+    published.TriggerStatus=not F.Trigger and "Trigger OFF"or pauseReason()or not activated("TriggerHold")and "Inactive: check hold mode"or not tt and "No visible body in trigger FOV"or (not centerHit or not centerHit.Instance:IsDescendantOf(tt.Model))and "Crosshair is not on the visible body"or "Ready"
+    if triggerStatus then triggerStatus.Text=published.TriggerStatus end
+    if tt and centerHit and centerHit.Instance:IsDescendantOf(tt.Model)and activated("TriggerHold")and os.clock()-lastShot>=F.TriggerDelay/1000
+        and not automatic.Reloading and (automatic.Ammo==nil or automatic.Ammo>0)then
+        if type(mouse1press)=="function"and type(mouse1release)=="function"then mouse1press();pressed=true;task.defer(release);lastShot=os.clock()
+        elseif type(mouse1click)=="function"then mouse1click();lastShot=os.clock()
+        else published.TriggerStatus="Mouse input API unavailable"end
+    end
+    local rows={};for i=#notifications,1,-1 do local n=notifications[i];if os.clock()-n.Time>6 then table.remove(notifications,i)end end
+    for _,n in ipairs(notifications)do table.insert(rows,n.Text)end
+    feed.Visible=notificationOn and #rows>0;feed.Text=notificationOn and "kill / hit feed\n"..table.concat(rows,"\n")or ""
+    feed.Size=UDim2.fromOffset(450,28+#rows*18)
+end
+function F.Inspect()
+    if lastAimPoint and workspace.CurrentCamera then local cam=workspace.CurrentCamera;local p=cam:WorldToViewportPoint(lastAimPoint);published.ObservedAimError=(Vector2.new(p.X,p.Y)-cam.ViewportSize*.5).Magnitude end
+    published.MouseMoveAvailable=type(mousemoverel)=="function";published.Weapon=automatic;published.SelfResolved=localBody~=nil;published.IdentitySource="Unique collider proximity";published.CatalogReady=D.Items.Ready;published.Performance={Rays=rayCount,Selections=selectionCount};return published
+end
+function F.Export()
+    local out={};for k,v in pairs(F)do if type(v)=="boolean"or type(v)=="number"or type(v)=="string"then out[k]=v end end
+    out.RarityFilters=rarityFilters;out.StaffIds={};for id,v in pairs(manualStaff)do if v then table.insert(out.StaffIds,id)end end;return out
+end
+function F.Import(data)
+    if type(data)~="table"then return end
+    for k,v in pairs(data)do if type(F[k])==type(v)and (type(v)=="boolean"or type(v)=="number"or type(v)=="string")then
+        if type(v)~="number"or v==v and math.abs(v)<100000 then F[k]=v end
+    end end
+    local limits={Smooth={1,40},VelocityResponse={1,40},LeadMs={0,500},BulletSpeed={0,3000},Drop={0,100},Reaction={0,1000},TriggerDelay={60,1500},
+        Range={5,5000},Minimum={0,20},InfoFOV={10,500},TextSize={10,30},TextX={-800,800},TextY={-600,600},InfoX={0,2000},InfoY={0,1200},ScannerX={0,3000},ScannerY={0,2000},ScannerRange={5,5000},
+        TriggerFOV={1,600},WeaponAlpha={0,.9},WeaponColor={1,#D.Palette},CarRange={5,1000}}
+    for k,bounds in pairs(limits)do F[k]=math.clamp(F[k],bounds[1],bounds[2])end
+    F.WeaponColor=math.floor(F.WeaponColor)
+    if F.TargetPart~="Head"and F.TargetPart~="UpperTorso"then F.TargetPart="Head"end
+    if type(data.StaffIds)=="table"then table.clear(manualStaff);for _,id in ipairs(data.StaffIds)do if type(id)=="number"and id>0 then manualStaff[id]=true end end end
+    if type(data.RarityFilters)=="table"then for k,v in pairs(data.RarityFilters)do if rarityFilters[k]~=nil and type(v)=="boolean"then rarityFilters[k]=v end end end
+    release()
+end
+function F.Cleanup()stopped=true;release();F.WeaponChams=false;weaponChams();layer:Destroy();for _,b in pairs(cars)do b:Destroy()end end
+U.HoldIds.AimHold=true;U.HoldIds.TriggerHold=true
+U.Toggle("Aimbot","Camera aim","Require hold bind (OFF = automatic)",false,function(v)F.RequireHold=v end,1,"RequireHold")
+U.Toggle("Aimbot","Camera aim","Enable camera aim",false,function(v)F.Aim=v end,1,"AimHold")
+U.Note("Aimbot","Camera aim","Enable, then close the menu. Automatic mode needs no bind. Both world range and the displayed FOV limit target selection.",1)
+U.Toggle("Aimbot","Camera aim","Show lead point",false,function(v)F.LeadPoint=v end,1,"LeadPoint")
+U.Action("Aimbot","Camera aim","Target: Head",function(b)F.TargetPart=F.TargetPart=="Head"and "UpperTorso"or "Head";b.Text="Target: "..F.TargetPart end,1)
+U.Number("Aimbot","Camera aim","Range (m)",250,5,5000,1,function(n)F.Range=n end,1)
+U.Number("Aimbot","Camera aim","Minimum range (m)",0,0,20,.1,function(n)F.Minimum=n end,1)
+U.Number("Aimbot","Camera aim","Response rate",8,1,40,.1,function(n)F.Smooth=n end,1)
+aimStatus=U.Note("Aimbot","Camera aim","Aim OFF",1)
+U.Number("Aimbot","Prediction","Manual lead (ms)",0,0,500,1,function(n)F.LeadMs=n end,2)
+U.Toggle("Aimbot","Prediction","Automatic weapon profile",true,function(v)F.AutoPrediction=v end,2,"AutoPrediction")
+U.Number("Aimbot","Prediction","Projectile speed (m/s)",0,0,3000,1,function(n)F.BulletSpeed=n end,2)
+U.Number("Aimbot","Prediction","Projectile drop (m/s2)",0,0,100,.1,function(n)F.Drop=n end,2)
+U.Number("Aimbot","Prediction","Velocity response",8,1,40,.1,function(n)F.VelocityResponse=n end,2)
+U.Number("Aimbot","Prediction","Reaction delay (ms)",120,0,1000,1,function(n)F.Reaction=n end,2)
+autoText=U.Note("Aimbot","Data limits","Waiting for the selected weapon profile",3)
+U.Note("Aimbot","Data limits","Auto uses the game's GetBulletSpeed/GetBulletGravity on active GunData. Unknown/melee profiles are not guessed. Team identity is not available for every model.",3)
+U.Toggle("Triggerbot","Trigger","Enable visible trigger",false,function(v)F.Trigger=v end,1,"TriggerHold")
+triggerStatus=U.Note("Triggerbot","Trigger","Trigger OFF",1)
+U.Toggle("Triggerbot","Trigger","Separate FOV",false,function(v)F.IndependentTrigger=v end,1,"TriggerFOVMode")
+U.Number("Triggerbot","Trigger","Trigger FOV (px)",35,1,600,1,function(n)F.TriggerFOV=n end,1)
+U.Number("Triggerbot","Trigger","Click interval (ms)",160,60,1500,1,function(n)F.TriggerDelay=n end,1)
+U.Note("Triggerbot","Checks","Automatic unless Require hold bind is enabled. Paused in menus or with free cursor. FOV selects eligible bodies; firing additionally requires the crosshair ray to hit the visible body.",2)
+U.Toggle("Visuals","Skeleton / info","Simple skeletons",false,function(v)F.Skeleton=v end,2,"Skeleton")
+U.Toggle("Visuals","Skeleton / info","Visibility text",false,function(v)F.Visibility=v end,2,"Visibility")
+U.Toggle("Visuals","Skeleton / info","Target information",false,function(v)F.Info=v end,2,"Info")
+U.Number("Visuals","Skeleton / info","Info radius (px)",180,10,500,1,function(n)F.InfoFOV=n end,2)
+U.Number("Visuals","Skeleton / info","Info X",24,0,2000,1,function(n)F.InfoX=n end,2)
+U.Number("Visuals","Skeleton / info","Info Y",120,0,1200,1,function(n)F.InfoY=n end,2)
+U.Number("Visuals","Skeleton / info","Visibility text X",0,-800,800,1,function(n)F.TextX=n end,2)
+U.Number("Visuals","Skeleton / info","Visibility text Y",0,-600,600,1,function(n)F.TextY=n end,2)
+U.Number("Visuals","Skeleton / info","Overlay font size",14,10,30,1,function(n)F.TextSize=n end,2)
+U.Toggle("Visuals","Weapon / vehicles","Weapon chams",false,function(v)F.WeaponChams=v end,3,"WeaponChams")
+U.Toggle("Visuals","Weapon / vehicles","Neon material",false,function(v)F.WeaponMaterial=v end,3,"WeaponNeon")
+U.Action("Visuals","Weapon / vehicles","Weapon color: Cyan",function(b)F.WeaponColor=F.WeaponColor%#D.Palette+1;weaponTint=nil;b.Text="Weapon color: "..D.Palette[F.WeaponColor].Name end,3,"WeaponColor")
+U.Color("Visuals","Weapon / vehicles","Chams color #RRGGBB","#50DCF5",function(c)weaponTint=c end,3,"WeaponTint")
+U.Number("Visuals","Weapon / vehicles","Weapon transparency",0,0,.9,.01,function(n)F.WeaponAlpha=n end,3)
+U.Toggle("Visuals","Weapon / vehicles","Car ESP",false,function(v)F.Cars=v end,3,"Cars")
+U.Number("Visuals","Weapon / vehicles","Car range (m)",500,5,1000,1,function(n)F.CarRange=n end,3)
+U.Toggle("Misc","Item scanner","Player equipment scanner",false,function(v)F.Scanner=v end,3,"Scanner")
+U.Number("Misc","Item scanner","Scanner range (m)",500,5,5000,1,function(n)F.ScannerRange=n end,3)
+U.Number("Misc","Item scanner","Scanner X",20,0,3000,1,function(n)F.ScannerX=n end,3)
+U.Number("Misc","Item scanner","Scanner Y",300,0,2000,1,function(n)F.ScannerY=n end,3)
+for _,r in ipairs({"Unique","Exclusive","Mythic","Legendary","Epic","Rare","Uncommon","Common","Crafted","Freebie","Unknown"})do local key=r
+    U.Toggle("Misc","Rarity filters",key,true,function(v)rarityFilters[key]=v end,3,"Rarity:"..key)
+end
+U.Note("Misc","Item scanner","Base item rarity from the game catalog. Reads replicated guns and equipped gear only. A hidden backpack inventory is not reported as scanned.",3)
+U.Note("Misc","Notifications","Hit/kill notifications require a confirmed game event. No events are fabricated from proximity or disappearing models.",1)
+U.Toggle("Misc","Notifications","Mirror confirmed feed",false,function(v)
+    if v and notificationSources==0 then U.Footer.Text="No confirmed hit/kill text source yet; event capture required";notificationOn=false;return false end
+    notificationOn=v;return v
+end,1,"Notifications")
+local staffResults={};local staffQueue={};local checking=false
+local staffText=label("",20,200,420,160);staffText.Font=Enum.Font.Code;staffText.TextColor3=Color3.fromRGB(255,180,70)
+staffText.Visible=false;staffText.BackgroundColor3=Color3.fromRGB(13,11,23);staffText.BackgroundTransparency=.12;staffText.BorderSizePixel=1;staffText.BorderColor3=Color3.fromRGB(155,70,230)
+local function enqueue(p)if not staffResults[p.UserId]then table.insert(staffQueue,p)end end
+U.Toggle("Misc","Staff presence","Public staff roles",false,function(v)
+    staffOn=v
+    if v then for _,p in ipairs(P:GetPlayers())do enqueue(p)end end
+end,2,"Staff")
+U.Text("Misc","Staff presence","Additional staff user IDs, comma separated",function(s)
+    manualStaff={};for id in string.gmatch(s,"%d+")do manualStaff[tonumber(id)]=true end
+end,2)
+U.Note("Misc","Staff presence","Uses public creator-group role names and your ID list. Does not claim to detect hidden staff or undisclosed permissions.",2)
+C(P.PlayerAdded,function(p)if staffOn then enqueue(p)end end)
+local staffTimer=0
+C(game:GetService("RunService").Heartbeat,function(dt)
+    staffTimer=staffTimer+dt;if staffTimer<1 then return end;staffTimer=0
+    if staffOn and not checking and #staffQueue>0 then
+        local p=table.remove(staffQueue,1);checking=true
+        task.spawn(function()
+            local role=""
+            if game.CreatorType==Enum.CreatorType.Group then local ok,value=pcall(function()return p:GetRoleInGroup(game.CreatorId)end);if ok then role=value end end
+            local lower=string.lower(role)
+            staffResults[p.UserId]={Role=role,Match=string.find(lower,"moder",1,true)or string.find(lower,"admin",1,true)or string.find(lower,"owner",1,true)or string.find(lower,"developer",1,true)}
+            checking=false
+        end)
+    end
+    local list={};if staffOn then for _,p in ipairs(P:GetPlayers())do local r=staffResults[p.UserId]
+        if manualStaff[p.UserId]or r and r.Match then table.insert(list,"STAFF: @"..p.Name.." "..(r and r.Role or "manual ID"))end
+    end end
+    staffText.Visible=staffOn and #list>0;staffText.Text=table.concat(list,"\n");staffText.Size=UDim2.fromOffset(420,12+#list*18)
+end)
+-- Public existing feed text only; do not infer a kill from an entity disappearing.
+local function watch(x)
+    if x:IsDescendantOf(D.Gui)then return end
+    if x:IsA("GuiObject")and x.Name=="Hitmarker"and x.Parent and x.Parent.Name=="HitmarkerGui"then
+        notificationSources=notificationSources+1
+        local last=x.Visible
+        C(x:GetPropertyChangedSignal("Visible"),function()
+            local now=x.Visible;if now and not last then notify("HIT - game hitmarker")end;last=now
+        end)
+        C(x.Destroying,function()notificationSources=math.max(0,notificationSources-1)end)
+        return
+    end
+    if not x:IsA("TextLabel")then return end
+    local path=string.lower(x:GetFullName())
+    if not string.find(path,"killfeed",1,true)and not string.find(path,"hitnotification",1,true)then return end
+    notificationSources=notificationSources+1
+    local last=x.Text
+    C(x:GetPropertyChangedSignal("Text"),function()if x.Text~=""and x.Text~=last then last=x.Text;notify(x.Text)end end)
+    C(x.Destroying,function()notificationSources=math.max(0,notificationSources-1)end)
+end
+local pg=me:FindFirstChild("PlayerGui");if pg then for _,x in ipairs(pg:GetDescendants())do watch(x)end;C(pg.DescendantAdded,watch)end
+local function killCounter(x)
+    if not (x:IsA("IntValue")or x:IsA("NumberValue"))or (x.Name~="Kills"and x.Name~="PlayerKills")then return end
+    local previous=x.Value;notificationSources=notificationSources+1
+    C(x:GetPropertyChangedSignal("Value"),function()
+        local now=x.Value;if now>previous then notify("Kills counter +"..tostring(now-previous))end;previous=now
+    end)
+    C(x.Destroying,function()notificationSources=math.max(0,notificationSources-1)end)
+end
+local function watchDeath(p)
+    if p==me then return end
+    local wasDead=p:GetAttribute("Dead")==true
+    C(p:GetAttributeChangedSignal("Dead"),function()
+        local dead=p:GetAttribute("Dead")==true
+        if dead and not wasDead then
+            local victim=p;task.delay(.15,function()
+                if stopped then return end
+                local last=victim:FindFirstChild("LastDamager")
+                if last and last:IsA("ObjectValue")and last.Value==me then notify("DEATH: @"..victim.Name.." | last damage: you")end
+            end)
+        end
+        wasDead=dead
+    end)
+end
+for _,p in ipairs(P:GetPlayers())do watchDeath(p)end
+C(P.PlayerAdded,watchDeath)
+for _,rootName in ipairs({"leaderstats","Stats"})do local root=me:FindFirstChild(rootName);if root then for _,x in ipairs(root:GetChildren())do killCounter(x)end end end
+C(me.DescendantAdded,function(x)if x:IsA("IntValue")or x:IsA("NumberValue")then killCounter(x)end end)
+return F
+end

@@ -1,28 +1,28 @@
-# Наблюдения: Aftermath build 353
+# �������: Aftermath build 353
 
-Проверено через подключённый клиент Potassium в Place `112237800564065`.
-Сборщик `script.luau` успешно выполнился и записал JSON размером 511836 байт.
-В момент снимка было 44 игрока. Прочитано 30000 объектов; сработало ограничение
-объёма (`ScanTruncated=true`). Отчёт не является полным дампом всей игры.
+�஢�७� �१ ��������� ������ Potassium � Place `112237800564065`.
+����騪 `script.luau` �ᯥ譮 �믮������ � ����ᠫ JSON ࠧ��஬ 511836 ����.
+� ������ ᭨��� �뫮 44 ��ப�. ���⠭� 30000 ��ꥪ⮢; �ࠡ�⠫� ��࠭�祭��
+���� (`ScanTruncated=true`). ����� �� ���� ����� ������ �ᥩ ����.
 
-Подтверждено:
+���⢥ত���:
 
-- `Player.Character` отсутствовал у всех игроков в предварительной проверке.
-- В Workspace есть модели с GUID-именами, `AnimationController`, `Head`,
-  `HumanoidRootPart` и частями тела. Соответствие GUID конкретному игроку не установлено.
-- В `Workspace.game_assets.Entities` также есть модели с MeshPart `RootPart`,
-  `SkinnedHitbox` и костями. Их принадлежность игрокам не подтверждена:
-  среди образцов встречается экипировка, похожая на NPC.
-- `Workspace.CharDatas` содержит папки со служебными значениями движения.
-- Камера: `CameraType.Scriptable`, FOV около 95, ограничения Player zoom 0.5–128.
-  Изменение стандартных ограничений Player само по себе может не влиять на такую камеру.
-- Найдены `Workspace.TreeVisuals`, `Workspace.TreeLod`,
-  `Workspace.world_assets.StaticObjects.Foliage`, `Bushes` и `Trees`.
-  В TreeVisuals встречаются отдельные MeshPart `Leaves`.
-- У локального Player обнаружены атрибуты `StaminaDrain` и `MaxStamina`.
-  Это не доказывает, что изменение атрибутов меняет реальную механику stamina.
+- `Player.Character` ������⢮��� � ��� ��ப�� � �।���⥫쭮� �஢�થ.
+- � Workspace ���� ������ � GUID-�������, `AnimationController`, `Head`,
+  `HumanoidRootPart` � ���ﬨ ⥫�. ���⢥��⢨� GUID �����⭮�� ��ப� �� ��⠭������.
+- � `Workspace.game_assets.Entities` ⠪�� ���� ������ � MeshPart `RootPart`,
+  `SkinnedHitbox` � ����ﬨ. �� �ਭ���������� ��ப�� �� ���⢥ত���:
+  �।� ��ࠧ殢 ����砥��� �����஢��, ��宦�� �� NPC.
+- `Workspace.CharDatas` ᮤ�ন� ����� � �㦥��묨 ���祭�ﬨ ��������.
+- �����: `CameraType.Scriptable`, FOV ����� 95, ��࠭�祭�� Player zoom 0.5-128.
+  ��������� �⠭������ ��࠭�祭�� Player ᠬ� �� ᥡ� ����� �� ������ �� ⠪�� ������.
+- ������� `Workspace.TreeVisuals`, `Workspace.TreeLod`,
+  `Workspace.world_assets.StaticObjects.Foliage`, `Bushes` � `Trees`.
+  � TreeVisuals ��������� �⤥��� MeshPart `Leaves`.
+- � �����쭮�� Player �����㦥�� ��ਡ��� `StaminaDrain` � `MaxStamina`.
+  �� �� �����뢠��, �� ��������� ��ਡ�⮢ ����� ॠ���� ��堭��� stamina.
 
-Для исправления Players ESP ещё нужно подтвердить привязку реплицируемой модели
-к Player и отдельно отличить её от NPC, оружия и моделей от первого лица.
-Ни скрипты игры, ни неизвестные сторонние загрузчики не исполнялись сборщиком.
-Лицензионные ключи в материалы репозитория не включены.
+��� ��ࠢ����� Players ESP ��� �㦭� ���⢥न�� �ਢ離� ९����㥬�� ������
+� Player � �⤥�쭮 �⫨��� �� �� NPC, ��㦨� � ������� �� ��ࢮ�� ���.
+�� �ਯ�� ����, �� ��������� ��஭��� �����稪� �� �ᯮ��﫨�� ᡮ�騪��.
+��業������ ���� � ���ਠ�� ९������ �� ����祭�.

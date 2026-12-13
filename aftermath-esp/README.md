@@ -1,54 +1,39 @@
-# Aftermath ESP 0.3.1
+# Aftermath 0.4.4 - test candidate
 
-Объединённый клиентский интерфейс для Aftermath, Place 112237800564065; проверенный профиль build 353.
-Другие папки со скриптами не изменяются.
+Target: Roblox place 112237800564065, observed build 353. Stable main and the JJS scripts are unchanged.
 
-```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/Gor1K349/magic/main/aftermath-esp/script.luau"))()
-```
+Build: `node aftermath-esp/build.cjs` (Node.js; no npm dependencies). Generated standalone entry: `aftermath-esp/script.luau`. Sources: main, ui, extras, inventory, targeting, configs. probe-events is a separate bounded diagnostic capture.
 
-## Управление
+## Controls
 
-- RightShift: показать/скрыть меню. ESP продолжает работать при скрытом меню.
-- RightCtrl: освободить курсор при открытой панели. По умолчанию выключено.
-  Появляется отдельный видимый указатель; удержание ПКМ возвращает управление камере.
-  Панель не использует Modal и не меняет MouseDeltaSensitivity или положение камеры.
-- Characters / Loot / World: переход к разделу настроек; колесо мыши прокручивает раздел.
-- X: выгрузить скрипт, убрать метки и восстановить изменённые визуальные параметры.
+RightShift opens/hides the menu. Opening releases the cursor using a visible modal GUI element and MouseBehavior enforcement, without opening inventory. Hold RMB to regain camera control. Config / Input has a bindable free-cursor toggle for outside the menu. Minimizing explicitly disables modal cursor capture and releases text focus/capture state; hiding also resets free cursor. Aim/trigger pause while dead, in the expanded menu, outside-window focus, active text fields or free cursor. Each script reload starts aim, trigger and free cursor disabled; presentation settings are retained.
 
-## Метры
+Aim/trigger activate automatically when enabled by default. Enable `Require hold bind` to require their separately assigned binds. All feature binds start empty except reserved RightShift. Aim selects visible on-screen bodies inside shared FOV and configured range. Trigger can use shared/separate FOV; firing additionally requires the central ray to intersect the visible body and passes ammunition/reload checks. A body elsewhere in the FOV is not a center-shot hit.
 
-Дистанции и радиусы указаны в метрах. Принята пользовательская шкала **1 м = 7 studs**.
-Это настройка представления расстояний, а не утверждение о физических единицах Roblox.
-Поле **Studs per meter** позволяет выбрать 8 или другой коэффициент (1–20).
-Радиус моделей: 5–1000 м, по умолчанию 215 м. Радиусы лута и категорий: 5–1000 м,
-по умолчанию 75 м. Расстояние считается от камеры до корневой детали/предмета.
+Automatic prediction reads active GunData through measured BulletModule getters. If prediction is unavailable, camera aim follows the current target position with an explicit status; no lead marker is invented. No remote firing, shot replacement, hidden-table enumeration or interception is used.
 
-## Функции
+## Presentation
 
-- Модели тел: заливка/контур, цвета, Box или Corners, расстояние и размер текста.
-  Фильтр основан на наблюдавшихся AnimationController + Head + HumanoidRootPart
-  у непосредственных моделей Workspace. Принадлежность Player/команде не установлена;
-  своё тело, труп или похожая модель также могут попасть в выборку. Прежний лимит
-  64 целей снят, но недоступные клиенту модели обнаружить нельзя. У движка есть лимит Highlight.
-- HP: только Humanoid или числовые Health/MaxHealth у модели. Иначе HP n/a.
-  Значения здоровья текущих моделей получить не удалось; фиктивные значения не показываются.
-- Лут: реплицированные теги GROUND_ITEMS и CONTAINERS. Отдельные радиусы, цвета,
-  фильтры категорий, текстовый include/exclude, минимум количества и лимит подписей.
-  Категория определяется доступными ItemType/SpawnerData; неизвестное попадает в Other.
-  Если точного имени нет, используется Item #CId. Содержимое закрытых контейнеров не извлекается.
-- World: скрытие листвы и кустов, зум FOV, выбор/фиксация времени 0–24 и Fullbright.
-  Объекты не удаляются; локальные изменения восстанавливаются при отключении и выгрузке.
-- Reference FOV circle: наглядный круг с радиусом в пикселях. Автонаведения и Silent aim нет.
+- Body ESP radius 5-5000 m; Box/Corners, fill, outline, optional health, Arial distance labels without outline, pixel offsets and text sizes.
+- Crosshair lines to nearest marked bodies, adjustable count/color.
+- Custom #RRGGBB theme, player chams, weapon chams, FOV and line colors, saved in configs.
+- Drag title; resize width/height independently with bottom-right grip; width 420-2200, height 300-1600 logical pixels plus UI scale. Groups reflow into 1/2/3 columns; tabs wrap and pages scroll.
+- Selecting loot immediately enables selected-only filtering. Public catalog includes types before spawning and refreshes automatically on the Loot page. Unselected types are rejected before spatial/label work. Existing category/name/quantity/color/range filters remain.
+- Leaves, bushes, zoom, time lock and Fullbright retained. NoFog controls FogStart/FogEnd and Atmosphere Density/Haze, restoring original values on disable/unload.
+- Local JSON configs under zero_aftermath/configs/, named save/load and presets. No preset promises ban probability.
 
-## Исходники и проверка
+## Identity and available data
 
-script.luau — готовый самостоятельный файл. main.luau и extras.luau — его исходники.
-Пересборка из корня репозитория: `node aftermath-esp/build.cjs`. Внешних зависимостей нет.
+Player.Character is empty; anonymous visual models are separate from simulated entities. Public CustomCharacter.PlayerList resolves each player's ServerCollider, falling back to TouchPart when the server collider disappears at death; the local camera ReplicationPart_<UserId> is another measured local fallback. A visual is associated only with a unique nearby part: horizontal <=2.5 studs, vertical <=5, ambiguity margin >0.75. This is a positional association, not a permanent identity ID. Overlapping ambiguous models remain unresolved. Self exclusion applies to labels/chams, skeletons, selection and visibility rays, with the last resolved body reference retained across owned-GUI reloads. Anonymous models can include NPCs/corpses and are not guaranteed enemies.
 
-Для версии 0.3.0 в живом клиенте прошли 18 проверок: указатель, немодальное меню,
-Box/Corners, текст, лут, листва, зум, время, Fullbright, восстановление и очистка.
-В 0.3.1 проверены в живом клиенте дистанции моделей и лута в метрах и переключение
-коэффициента 7 ↔ 8 studs/м. Геометрию интерфейса и ручное управление камерой
-после последней сборки отдельно не проверяли.
-Сессионные идентификаторы, координаты и отчёты с данными игроков не публикуются.
+Target card shows resolved identity, active weapon, replicated magazine/reserve counts and equipped gear. Item scanner reads replicated GunInventory/Equipment and filters actual base-item rarity from Item.Items/RarityUtility. Unknown definitions remain Unknown. Hidden backpack inventory is not fetched; skin rarity is not inferred. Item reads cache for 0.5 s; scanner updates every 0.75 s.
+
+Hit feed mirrors real Hitmarker.Visible transitions/existing feed text. Death notice requires Dead changing to true and LastDamager pointing at the local player; labelled death/last damage rather than an invented kill award. Generic hitmarker does not expose victim/body part/shot distance; those fields are not fabricated. Staff banner uses public roles/manual IDs and hides without matches.
+
+## Validation and limits
+
+0.4.4 fixes minimized-menu cursor capture/text focus and adds death-time self association through TouchPart/local ReplicationPart. These fallbacks were observed in the live dead entity after ServerCollider disappeared. Aim, trigger and external free cursor now start disabled on each script load. The build and eight Lua syntax checks pass. Fresh-session movement, minimization and respawn regression still need a manual check after reconnecting; the previous game session reported Dead=true and required rejoining. The live feature checks below were performed on 0.4.3 and do not establish a complete 0.4.4 runtime pass.
+
+Lua 5.3-compatible syntax parsing is not a Roblox typecheck. Live startup, user-confirmed free cursor/buttons, FOV inside/outside/behind tests, intercept math and config JSON round-trip checked on build 353. Local third-person visual observed 1.202 studs below own ServerCollider; own mark excluded while a separate local test model was marked. Automatic camera tracking on a temporary local model converged from 50 px to approximately 0.24 px with Head selected; an outside-FOV model was excluded. A 640x420 window and NoFog enable/disable were checked. Scanner resolved base rarity for 263 replicated other-player items in that session. Actual trigger shots, real hit/death transitions and full graphical regression remain manual checks. No undetected claim.
+
+Studs-per-meter remains configurable; actual game-unit calibration is unestablished. Client streaming limits available targets independently of radius. Missing health, hidden inventory and ambiguous identity remain unavailable. Do not publish reports, configs, identifiers or session data to this repository.
