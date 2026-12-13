@@ -1,6 +1,6 @@
--- zero Aftermath 0.4.9 | public Instance profile: place 112237800564065/build 353.
+-- zero Aftermath 0.5.0 | public Instance profile: place 112237800564065/build 353.
 assert(game.PlaceId==112237800564065,"Aftermath: wrong place")
-local CONFIG={Version="0.4.9",StudsPerMeter=7,Radius=5000,GuiName="ZeroAftermathESP"}
+local CONFIG={Version="0.5.0",StudsPerMeter=7,Radius=5000,GuiName="ZeroAftermathESP"}
 local P=game:GetService("Players");local Run=game:GetService("RunService");local I=game:GetService("UserInputService")
 local G=game:GetService("GuiService");local me=P.LocalPlayer;assert(me,"Client required")
 local pg=me:WaitForChild("PlayerGui",15);assert(pg,"PlayerGui unavailable")
@@ -17,7 +17,7 @@ if previous then
     local stop=previous:FindFirstChild("Stop");if stop then stop:Fire()end;previous:Destroy()
 end
 local connections,marks={},{}
-local U,E,F;local stopped,focused=false,true
+local U,E,F,V,X;local stopped,focused=false,true
 local renderName="ZeroAftermath_"..game:GetService("HttpService"):GenerateGUID(false)
 local state={Enabled=false,Labels=true,Color=1,Range=5000}
 local palette={{Name="White",Color=Color3.fromRGB(240,240,245)},{Name="Cyan",Color=Color3.fromRGB(80,220,245)},
@@ -40,7 +40,7 @@ end
 local function cleanup()
     if stopped then return end;stopped=true
     for _,c in ipairs(connections)do c:Disconnect()end;Run:UnbindFromRenderStep(renderName);Run:UnbindFromRenderStep(renderName.."_cursor")
-    releaseCursor();if F then F.Cleanup()end;if E then E.Cleanup()end
+    releaseCursor();if X then X.Cleanup()end;if V then V.Cleanup()end;if F then F.Cleanup()end;if E then E.Cleanup()end
     for c in pairs(marks)do remove(c)end;gui:Destroy()
 end
 connect(stop.Event,cleanup);connect(gui.Destroying,cleanup)
@@ -65,7 +65,7 @@ end
 U.Panel=M("Frame",D.Gui,{Name="Menu",Size=UDim2.fromOffset(1024,650),Position=UDim2.fromOffset(24,48),
     BackgroundColor3=Color3.fromRGB(10,9,15),BorderSizePixel=2,BorderColor3=accent,Active=true,ZIndex=20})
 local scale=M("UIScale",U.Panel,{Scale=1})
-local title=text(U.Panel,"ZERO / AFTERMATH   |   0.4.9",UDim2.fromOffset(16,0),UDim2.new(1,-140,0,42));title.Active=true
+local title=text(U.Panel,"ZERO / AFTERMATH   |   0.5.0",UDim2.fromOffset(16,0),UDim2.new(1,-140,0,42));title.Active=true
 local close=button(U.Panel,"X",UDim2.new(1,-46,0,8),UDim2.fromOffset(32,26))
 local mini=button(U.Panel,"_",UDim2.new(1,-86,0,8),UDim2.fromOffset(32,26))
 C(close.Activated,D.Unload)
@@ -195,24 +195,108 @@ end
 function U.Note(page,groupName,value,column)
     local p,g=group(page,groupName,column);local t=text(g.Frame,value,UDim2.fromOffset(10,g.Y),UDim2.new(1,-20,0,60));t.TextWrapped=true;t.TextSize=12;grow(p,g,66);return t
 end
-function U.Color(page,groupName,label,initial,fn,column,id)
-    id=id or page.."/"..groupName.."/"..label
-    local p,g=group(page,groupName,column);local y=g.Y;local current=initial
-    text(g.Frame,label,UDim2.fromOffset(10,y),UDim2.new(1,-120,0,26))
-    local input=M("TextBox",g.Frame,{Text=initial,Position=UDim2.new(1,-108,0,y),Size=UDim2.fromOffset(98,26),ClearTextOnFocus=false,
-        BackgroundColor3=Color3.fromRGB(9,8,13),TextColor3=Color3.new(1,1,1),Font=Enum.Font.Code,TextSize=14})
-    local function set(s)
-        if type(s)~="string"then return end
-        local hex=s:gsub("#",""):gsub("%s","")
-        if #hex==6 and hex:match("^%x+$")then
-            current="#"..hex:upper();fn(Color3.fromRGB(tonumber(hex:sub(1,2),16),tonumber(hex:sub(3,4),16),tonumber(hex:sub(5,6),16)))
-        end
+(function()
+-- Shared floating controls; no external image assets.
+return function(U,D)
+local M,C=D.Make,D.Connect
+local I=game:GetService("UserInputService");local G=game:GetService("GuiService")
+local popup=M("Frame",D.Gui,{Name="ColorPalette",Size=UDim2.fromOffset(350,322),Position=UDim2.new(.5,-175,.5,-161),BackgroundColor3=Color3.fromRGB(17,15,24),BorderColor3=Color3.fromRGB(160,65,240),Visible=false,ZIndex=200})
+local function label(parent,text,pos,size)return M("TextLabel",parent,{Text=text,Position=pos,Size=size,BackgroundTransparency=1,TextColor3=Color3.new(1,1,1),Font=Enum.Font.Code,TextSize=13,ZIndex=202})end
+local title=label(popup,"Color palette",UDim2.fromOffset(10,4),UDim2.fromOffset(285,25))
+local close=M("TextButton",popup,{Text="X",Position=UDim2.fromOffset(315,4),Size=UDim2.fromOffset(28,25),BackgroundColor3=Color3.fromRGB(40,30,50),TextColor3=Color3.new(1,1,1),ZIndex=203})
+local sv=M("Frame",popup,{Position=UDim2.fromOffset(12,38),Size=UDim2.fromOffset(280,224),BackgroundColor3=Color3.new(1,0,0),Active=true,ZIndex=201})
+local white=M("Frame",sv,{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0,ZIndex=202})
+M("UIGradient",white,{Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,0),NumberSequenceKeypoint.new(1,1)})})
+local black=M("Frame",sv,{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(0,0,0),BorderSizePixel=0,ZIndex=203})
+M("UIGradient",black,{Rotation=90,Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(1,0)})})
+local selector=M("Frame",sv,{Size=UDim2.fromOffset(8,8),AnchorPoint=Vector2.new(.5,.5),BackgroundTransparency=1,ZIndex=205})
+M("UIStroke",selector,{Color=Color3.new(1,1,1),Thickness=2});M("UICorner",selector,{CornerRadius=UDim.new(1,0)})
+local hue=M("Frame",popup,{Position=UDim2.fromOffset(306,38),Size=UDim2.fromOffset(24,224),BackgroundColor3=Color3.new(1,1,1),Active=true,ZIndex=204})
+local hueKeys={};for i=0,6 do table.insert(hueKeys,ColorSequenceKeypoint.new(i/6,Color3.fromHSV(i/6,1,1)))end
+M("UIGradient",hue,{Rotation=90,Color=ColorSequence.new(hueKeys)})
+local hueMark=M("Frame",hue,{Size=UDim2.new(1,6,0,3),Position=UDim2.fromOffset(-3,0),BackgroundColor3=Color3.new(1,1,1),ZIndex=205})
+local preview=M("Frame",popup,{Position=UDim2.fromOffset(12,278),Size=UDim2.fromOffset(72,30),ZIndex=202})
+local hex=M("TextBox",popup,{Position=UDim2.fromOffset(94,278),Size=UDim2.fromOffset(140,30),Text="#FFFFFF",ClearTextOnFocus=false,BackgroundColor3=Color3.fromRGB(8,8,12),TextColor3=Color3.new(1,1,1),Font=Enum.Font.Code,TextSize=16,ZIndex=203})
+label(popup,"Live preview",UDim2.fromOffset(238,278),UDim2.fromOffset(100,30))
+local h,s,v=0,0,1;local apply,drag,activeId
+local choicePopup=M("ScrollingFrame",D.Gui,{Name="ChoicePopup",Visible=false,BackgroundColor3=Color3.fromRGB(17,15,24),BorderColor3=Color3.fromRGB(160,65,240),ScrollBarThickness=4,CanvasSize=UDim2.new(),ZIndex=210})
+local choiceRows={}
+local function parse(value)
+    if typeof(value)=="Color3"then return value end
+    if type(value)~="string"then return nil end
+    local code=value:gsub("#",""):gsub("%s","");if #code~=6 or not code:match("^%x+$")then return nil end
+    return Color3.fromRGB(tonumber(code:sub(1,2),16),tonumber(code:sub(3,4),16),tonumber(code:sub(5,6),16))
+end
+local function redraw(notify)
+    local color=Color3.fromHSV(h,s,v);sv.BackgroundColor3=Color3.fromHSV(h,1,1)
+    selector.Position=UDim2.fromScale(s,1-v);hueMark.Position=UDim2.new(0,-3,h,-1)
+    preview.BackgroundColor3=color;hex.Text="#"..color:ToHex():upper()
+    if notify and apply then apply(color)end
+end
+function U.ClosePopups()
+    popup.Visible=false;choicePopup.Visible=false;drag=nil;apply=nil;activeId=nil;U.PaletteActive=false
+end
+C(close.Activated,U.ClosePopups)
+local function dragAt(kind)
+    local pos=I:GetMouseLocation();local f=kind=="Hue"and hue or sv
+    local delta=pos-f.AbsolutePosition
+    if kind=="Hue"then h=math.clamp(delta.Y/math.max(1,f.AbsoluteSize.Y),0,1)
+    else s=math.clamp(delta.X/math.max(1,f.AbsoluteSize.X),0,1);v=1-math.clamp(delta.Y/math.max(1,f.AbsoluteSize.Y),0,1)end
+    redraw(true)
+end
+for _,entry in ipairs({{sv,"SV"},{hue,"Hue"}})do local f,kind=entry[1],entry[2]
+    C(f.InputBegan,function(e)if e.UserInputType==Enum.UserInputType.MouseButton1 then drag=kind;dragAt(kind)end end)
+end
+C(I.InputChanged,function(e)if drag and e.UserInputType==Enum.UserInputType.MouseMovement then dragAt(drag)end end)
+C(I.InputEnded,function(e)if e.UserInputType==Enum.UserInputType.MouseButton1 then drag=nil end end)
+C(I.WindowFocusReleased,function()drag=nil end)
+C(I.InputBegan,function(e)if e.KeyCode==Enum.KeyCode.Escape and (popup.Visible or choicePopup.Visible)then U.ClosePopups()end end)
+C(hex.FocusLost,function()local color=parse(hex.Text);if color then h,s,v=color:ToHSV();redraw(true)else redraw(false)end end)
+function U.Color(page,groupName,name,initial,fn,column,id)
+    id=id or page.."/"..groupName.."/"..name
+    local p,g=D.Group(page,groupName,column);local y=g.Y;local current="#FFFFFF"
+    D.Text(g.Frame,name,UDim2.fromOffset(10,y),UDim2.new(1,-164,0,26))
+    local swatch=D.Button(g.Frame,"",UDim2.new(1,-146,0,y),UDim2.fromOffset(28,26))
+    local input=M("TextBox",g.Frame,{Text=initial,Position=UDim2.new(1,-108,0,y),Size=UDim2.fromOffset(98,26),ClearTextOnFocus=false,BackgroundColor3=Color3.fromRGB(9,8,13),TextColor3=Color3.new(1,1,1),Font=Enum.Font.Code,TextSize=14})
+    local function set(value)local color=parse(value)
+        if color then current="#"..color:ToHex():upper();swatch.BackgroundColor3=color;fn(color)end
         input.Text=current
     end
     C(input.FocusLost,function()set(input.Text)end)
-    U.Controls[id]={Set=set,Get=function()return current end,Box=input};grow(p,g,36);set(initial)
-    return set
+    C(swatch.Activated,function()
+        if popup.Visible and activeId==id then U.ClosePopups();return end
+        U.ClosePopups();activeId=id;apply=set;h,s,v=parse(current):ToHSV();title.Text=name;popup.Visible=true;U.PaletteActive=true;redraw(false)
+    end)
+    U.Controls[id]={Set=set,Get=function()return current end,Box=input,Swatch=swatch}
+    D.Grow(p,g,36);set(initial);return set
 end
+function U.Choice(page,groupName,name,options,initial,fn,column,id)
+    id=id or page.."/"..groupName.."/"..name
+    local p,g=D.Group(page,groupName,column);local current=initial
+    local b=D.Button(g.Frame,name..": "..initial,UDim2.fromOffset(10,g.Y),UDim2.new(1,-20,0,28))
+    local function set(value)if type(value)=="string"and table.find(options,value)then current=value;b.Text=name..": "..current;fn(current)end end
+    C(b.Activated,function()
+        U.ClosePopups();local inset=G:GetGuiInset();local pos=b.AbsolutePosition-inset;local viewport=workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1920,1080)
+        local height=math.min(230,#options*28+4);local width=math.max(160,b.AbsoluteSize.X)
+        choicePopup.Position=UDim2.fromOffset(math.clamp(pos.X,0,math.max(0,viewport.X-width)),math.clamp(pos.Y+b.AbsoluteSize.Y+2,0,math.max(0,viewport.Y-height)))
+        choicePopup.Size=UDim2.fromOffset(width,height);choicePopup.CanvasSize=UDim2.fromOffset(0,#options*28);choicePopup.CanvasPosition=Vector2.zero
+        for index,value in ipairs(options)do local row=choiceRows[index]
+            if not row then row=M("TextButton",choicePopup,{Size=UDim2.new(1,-6,0,26),BackgroundColor3=Color3.fromRGB(30,25,39),TextColor3=Color3.new(1,1,1),Font=Enum.Font.Code,TextSize=13,ZIndex=211});choiceRows[index]=row end
+            row.Text=value;row.Position=UDim2.fromOffset(0,(index-1)*28);row.Visible=true
+            row:SetAttribute("ChoiceValue",value)
+        end
+        for index=#options+1,#choiceRows do choiceRows[index].Visible=false end
+        U.ChoiceApply=set;choicePopup.Visible=true
+    end)
+    -- Each pooled row gets exactly one connection, even when several pickers reuse it.
+    C(choicePopup.ChildAdded,function(row)if row:IsA("TextButton")and not row:GetAttribute("Connected")then
+        row:SetAttribute("Connected",true);C(row.Activated,function()if U.ChoiceApply then U.ChoiceApply(row:GetAttribute("ChoiceValue"))end;U.ClosePopups()end)
+    end end)
+    U.Controls[id]={Set=set,Get=function()return current end,Button=b};D.Grow(p,g,36);set(initial);return set
+end
+end
+
+end)()(U,{Gui=D.Gui,Make=M,Connect=C,Group=group,Text=text,Button=button,Grow=grow})
 function U.SetAccent(color)
     accent=color;U.Accent=color;U.Panel.BorderColor3=color
     for name,b in pairs(tabButtons)do b.BackgroundColor3=name==U.Active and accent or Color3.fromRGB(23,22,30)end
@@ -248,6 +332,7 @@ function U.Multi(page,groupName,provider,selected,column,onChange)
     rebuild();return rebuild
 end
 function U.SetOpen(value)
+    if not value and U.ClosePopups then U.ClosePopups()end
     if value==true and U.Minimized and U.SetMinimized then U.SetMinimized(false)end
     U.Open=value==true;U.Panel.Visible=U.Open;dragging=nil
     if not U.Open then U.FreeCursor=false;if U.Controls.FreeCursor then U.Controls.FreeCursor.Set(false)end;U.Capture=nil;local box=I:GetFocusedTextBox();if box and box:IsDescendantOf(D.Gui)then box:ReleaseFocus()end end
@@ -286,6 +371,7 @@ end)
 C(I.WindowFocusReleased,function()U.Focused=false;dragging=nil;moving=nil;resizing=nil end)
 C(I.WindowFocused,function()U.Focused=true end)
 function U.SetMinimized(value)
+    if value and U.ClosePopups then U.ClosePopups()end
     U.Minimized=value==true;dragging=nil;moving=nil;resizing=nil;U.Capture=nil
     if U.Minimized then U.FreeCursor=false;if U.Controls.FreeCursor then U.Controls.FreeCursor.Set(false)end;local box=I:GetFocusedTextBox();if box and box:IsDescendantOf(D.Gui)then box:ReleaseFocus()end end
     U.Panel.Size=UDim2.fromOffset(U.WindowWidth,U.Minimized and 42 or U.WindowHeight)
@@ -353,8 +439,8 @@ local lootOn,lootRadius,lootText,lootLimit=false,75,14,300
 local search,exclude,minQuantity="","",1
 local lootX,lootY=0,0
 local categories={"Weapons","Ammo","Medicine","Food","Gear","Other","Containers"}
-local filters,colors,ranges={}, {}, {}
-for i,k in ipairs(categories)do filters[k]=true;colors[k]=i%4+1;ranges[k]=75 end
+local filters,colors={}, {}
+for i,k in ipairs(categories)do filters[k]=true;colors[k]=i%4+1 end
 local lootMarks,boxes={},{}
 local tracerFrames={}
 E.Tracers=false;E.TracerMode="Crosshair";E.TracerColor=Color3.fromRGB(180,100,255)
@@ -526,7 +612,7 @@ local function lootUpdate()
                     knownNames[name]=true
                     local dist=(pos-cam.CFrame.Position).Magnitude / D.Units()
                     local n=tonumber(x:GetAttribute("Quantity"))or 1
-                    if filters[cat]and dist<=math.min(lootRadius,ranges[cat])and n>=minQuantity
+                    if filters[cat]and dist<=lootRadius and n>=minQuantity
                         and (not onlySelected or selectedNames[lower]or id and selectedNames["item #"..tostring(id)])and (search==""or string.find(lower,search,1,true))and (exclude==""or not string.find(lower,exclude,1,true))then
                         table.insert(candidates,{Object=x,Part=p,Pos=pos,Category=cat,Name=name,Distance=dist,Quantity=n})
                     end
@@ -630,7 +716,7 @@ function E.Action(action,value)
     elseif action=="Fill"then E.Fill=value==true
     elseif action=="HP"then E.HP=value==true
     elseif action=="Loot"then lootOn=value==true;lootUpdate()
-    elseif action=="LootRadius"then lootRadius=math.clamp(tonumber(value)or 75,5,1000)
+    elseif action=="LootRadius"then lootRadius=math.clamp(tonumber(value)or 75,5,5000)
     elseif action=="Clock"then clock=math.clamp(tonumber(value)or 12,0,24)
     elseif action=="FOV"then fov=math.clamp(tonumber(value)or 40,15,100)
     elseif modes[action]~=nil then setScene(action,value)
@@ -659,7 +745,8 @@ row("HP if available: OFF",function(b)E.HP=not E.HP;b.Text="HP if available: "..
 E.Sections.Loot=y
 page,groupName,column="Loot","General",1
 row("Loot ESP: OFF",function(b)lootOn=not lootOn;b.Text="Loot ESP: "..(lootOn and "ON"or "OFF");lootUpdate()end)
-numberRow("Loot radius (m)",75,5,1000,function(n)lootRadius=n end)
+numberRow("Loot radius (m)",75,5,5000,function(n)lootRadius=n end)
+D.UI.Note("Loot","General","One shared search radius for weapons, ammunition, gear, supplies and containers. Category filters only select types; they do not impose another radius.",1)
 numberRow("Loot text size",14,10,30,function(n)lootText=n end)
 numberRow("Loot text X (px)",0,-500,500,function(n)lootX=n end)
 numberRow("Loot text Y (px)",0,-500,500,function(n)lootY=n end)
@@ -670,7 +757,6 @@ textRow("Exclude name or Item #ID",function(s)exclude=s end)
 for i,cat in ipairs(categories)do local key=cat
     page,groupName,column="Loot",cat,i%2+2
     row(key..": ON",function(b)filters[key]=not filters[key];b.Text=key..": "..(filters[key]and "ON"or "OFF")end)
-    numberRow(key.." radius (m)",75,5,1000,function(n)ranges[key]=n end)
     row(key.." color",function(b)colors[key]=colors[key]%#D.Palette+1;b.Text=key..": "..D.Palette[colors[key]].Name end)
 end
 page,groupName,column="Loot","Specific items",1
@@ -697,7 +783,7 @@ end
 function E.Export()
     return {Tracers=E.Tracers,TracerMode=E.TracerMode,TextSize=E.TextSize,BoxStyle=E.BoxStyle,Fill=E.Fill,FillAlpha=E.FillAlpha,OutlineAlpha=E.OutlineAlpha,HP=E.HP,TextX=E.TextX or 0,TextY=E.TextY or 0,
         Modes=modes,FOV=fov,Clock=clock,Loot=lootOn,LootRadius=lootRadius,LootText=lootText,LootLimit=lootLimit,Search=search,Exclude=exclude,MinimumQuantity=minQuantity,
-        Filters=filters,Colors=colors,Ranges=ranges,Selected=selectedNames,OnlySelected=onlySelected,Circle=circleOn,CircleRadius=circleRadius,LootX=lootX,LootY=lootY}
+        Filters=filters,Colors=colors,Selected=selectedNames,OnlySelected=onlySelected,Circle=circleOn,CircleRadius=circleRadius,LootX=lootX,LootY=lootY}
 end
 function E.Import(data)
     if type(data)~="table"then return end
@@ -710,14 +796,13 @@ function E.Import(data)
     if type(data.Fill)=="boolean"then E.Fill=data.Fill end;if type(data.HP)=="boolean"then E.HP=data.HP end
     if type(data.Loot)=="boolean"then lootOn=data.Loot end
     if type(data.OnlySelected)=="boolean"then onlySelected=data.OnlySelected end
-    lootRadius=number("LootRadius",5,1000,lootRadius);lootText=number("LootText",10,30,lootText);lootLimit=math.floor(number("LootLimit",25,2000,lootLimit))
+    lootRadius=number("LootRadius",5,5000,lootRadius);lootText=number("LootText",10,30,lootText);lootLimit=math.floor(number("LootLimit",25,2000,lootLimit))
     lootX=number("LootX",-500,500,0);lootY=number("LootY",-500,500,0);minQuantity=number("MinimumQuantity",1,1000,minQuantity)
     fov=number("FOV",15,100,fov);clock=number("Clock",0,24,clock);circleRadius=number("CircleRadius",20,600,circleRadius)
     if type(data.Circle)=="boolean"then circleOn=data.Circle end
     if type(data.Search)=="string"then search=string.sub(data.Search,1,200)end;if type(data.Exclude)=="string"then exclude=string.sub(data.Exclude,1,200)end
     for _,key in ipairs(categories)do
         if type(data.Filters)=="table"and type(data.Filters[key])=="boolean"then filters[key]=data.Filters[key]end
-        if type(data.Ranges)=="table"and type(data.Ranges[key])=="number"then ranges[key]=math.clamp(data.Ranges[key],5,1000)end
         if type(data.Colors)=="table"and type(data.Colors[key])=="number"then colors[key]=math.clamp(math.floor(data.Colors[key]),1,#D.Palette)end
     end
     if type(data.Selected)=="table"then table.clear(selectedNames);for key,v in pairs(data.Selected)do if type(key)=="string"and v==true then selectedNames[key]=true end end end
@@ -825,7 +910,7 @@ local function rayParams()
     return params
 end
 local F={Aim=false,Trigger=false,MouseAim=type(mousemoverel)=="function",InputGain=1,LeadPoint=false,Skeleton=false,Info=false,Visibility=true,Cars=false,AutoPrediction=true,Scanner=false,ScannerX=20,ScannerY=300,ScannerRange=500,
-    Smooth=8,VelocityResponse=8,LeadMs=0,BulletSpeed=0,Drop=0,Reaction=120,TriggerDelay=160,
+    Smooth=8,VelocityResponse=8,PredictionEnabled=true,PredictionMinimum=20,LeadMs=0,BulletSpeed=0,Drop=0,Reaction=120,TriggerDelay=160,
     Range=250,Minimum=0,InfoFOV=180,TextSize=14,TextX=0,TextY=0,TargetPart="Head",TriggerMode="Crosshair",TriggerFOV=35,SyncTolerance=4,
     InfoX=24,InfoY=120,WeaponChams=false,WeaponAlpha=0,WeaponMaterial=false,WeaponColor=2,CarRange=500}
 local samples,lines,cars,weaponSaved={},{},{},{}
@@ -997,16 +1082,17 @@ function F.Intercept(relative,velocity,speed)
     return t1>0 and t1 or (t2>0 and t2 or nil)
 end
 local function predict(c,pos,cam)
+    if not F.PredictionEnabled or (pos-cam.CFrame.Position).Magnitude/D.Units()<F.PredictionMinimum then return nil end
     local v=samples[c]and samples[c].Velocity or Vector3.zero
-    local time=F.LeadMs/1000
+    local flight=0
     local speed=F.AutoPrediction and automatic.Speed or F.BulletSpeed*D.Units()
     if F.AutoPrediction and not automatic.Valid then return nil end
-    if speed>0 then local solved=F.Intercept(pos-cam.CFrame.Position,v,speed);if not solved then return nil end;time=time+solved end
-    time=math.min(time,2)
-    local drop=.5*F.Drop*D.Units()*time*time
+    if speed>0 then local solved=F.Intercept(pos-cam.CFrame.Position,v,speed);if not solved then return nil end;flight=math.min(solved,2)end
+    local time=math.min(flight+F.LeadMs/1000,2)
+    local drop=.5*F.Drop*D.Units()*flight*flight
     if F.AutoPrediction then
         if not ballisticHelper or not activeDefinition then return nil end
-        local ok,measured=pcall(ballisticHelper.GetBulletDrop,ballisticHelper,activeDefinition,speed*time)
+        local ok,measured=pcall(ballisticHelper.GetBulletDrop,ballisticHelper,activeDefinition,speed*flight)
         if not ok or type(measured)~="number"or measured~=measured or math.abs(measured)>100000 then return nil end
         drop=measured
     end
@@ -1138,21 +1224,7 @@ local function info(target)
     table.insert(rows,target.Visible and "VISIBLE"or "NOT VISIBLE")
     card.Size=UDim2.fromOffset(320,16+#rows*18);cardText.Text=table.concat(rows,"\n")
 end
-local function weaponChams()
-    local cam=workspace.CurrentCamera;local weapon=cam and cam:FindFirstChild("CurrentWeapon")
-    for p,s in pairs(weaponSaved)do
-        if not F.WeaponChams or not p.Parent or not weapon or not p:IsDescendantOf(weapon)then
-            if p.Parent then if p.Color==s.LastColor then p.Color=s.Color end;if p.Material==s.LastMaterial then p.Material=s.Material end;if p.Transparency==s.LastAlpha then p.Transparency=s.Alpha end end
-            weaponSaved[p]=nil
-        end
-    end
-    if not F.WeaponChams or not weapon then return end
-    for _,p in ipairs(weapon:GetDescendants())do if p:IsA("BasePart")and (p.Transparency<1 or weaponSaved[p])then
-        local s=weaponSaved[p];if not s then s={Color=p.Color,Material=p.Material,Alpha=p.Transparency};weaponSaved[p]=s end
-        p.Color=weaponTint or D.Palette[F.WeaponColor].Color;p.Material=F.WeaponMaterial and Enum.Material.Neon or Enum.Material.SmoothPlastic;p.Transparency=F.WeaponAlpha
-        s.LastColor=p.Color;s.LastMaterial=p.Material;s.LastAlpha=p.Transparency
-    end end
-end
+local function weaponChams()end -- Legacy settings migrate to chams.luau.
 local carsOn=false
 local function updateCars()
     if not F.Cars then for m,b in pairs(cars)do b:Destroy();cars[m]=nil end;return end
@@ -1344,7 +1416,7 @@ function F.Import(data)
     for k,v in pairs(data)do if type(F[k])==type(v)and (type(v)=="boolean"or type(v)=="number"or type(v)=="string")then
         if type(v)~="number"or v==v and math.abs(v)<100000 then F[k]=v end
     end end
-    local limits={InputGain={.05,5},Smooth={1,40},VelocityResponse={1,40},LeadMs={0,500},BulletSpeed={0,3000},Drop={0,100},Reaction={0,1000},TriggerDelay={60,1500},
+    local limits={PredictionMinimum={0,250},InputGain={.05,5},Smooth={1,40},VelocityResponse={1,40},LeadMs={0,500},BulletSpeed={0,3000},Drop={0,100},Reaction={0,1000},TriggerDelay={60,1500},
         Range={5,5000},Minimum={0,20},InfoFOV={10,500},TextSize={10,30},TextX={-800,800},TextY={-600,600},InfoX={0,2000},InfoY={0,1200},ScannerX={0,3000},ScannerY={0,2000},ScannerRange={5,5000},
         TriggerFOV={1,600},SyncTolerance={1,30},WeaponAlpha={0,.9},WeaponColor={1,#D.Palette},CarRange={5,1000}}
     for k,bounds in pairs(limits)do F[k]=math.clamp(F[k],bounds[1],bounds[2])end
@@ -1369,6 +1441,9 @@ U.Number("Aimbot","Camera aim","Minimum range (m)",0,0,20,.1,function(n)F.Minimu
 U.Number("Aimbot","Camera aim","Response rate",8,1,40,.1,function(n)F.Smooth=n end,1)
 aimStatus=U.Note("Aimbot","Camera aim","Aim OFF",1)
 U.Number("Aimbot","Prediction","Manual lead (ms)",0,0,500,1,function(n)F.LeadMs=n end,2)
+U.Toggle("Aimbot","Prediction","Enable prediction",true,function(v)F.PredictionEnabled=v end,2,"PredictionEnabled")
+U.Number("Aimbot","Prediction","Disable prediction below (m)",20,0,250,1,function(n)F.PredictionMinimum=n end,2,"PredictionMinimum")
+U.Note("Aimbot","Prediction","Below this distance aim and synced trigger use the current body position. Manual lead affects target movement only; gravity compensation uses projectile flight time.",2)
 U.Toggle("Aimbot","Prediction","Automatic weapon profile",true,function(v)F.AutoPrediction=v end,2,"AutoPrediction")
 U.Number("Aimbot","Prediction","Projectile speed (m/s)",0,0,3000,1,function(n)F.BulletSpeed=n end,2)
 U.Number("Aimbot","Prediction","Projectile drop (m/s2)",0,0,100,.1,function(n)F.Drop=n end,2)
@@ -1405,11 +1480,6 @@ U.Number("Visuals","Skeleton / info","Info Y",120,0,1200,1,function(n)F.InfoY=n 
 U.Number("Visuals","Skeleton / info","Visibility text X",0,-800,800,1,function(n)F.TextX=n end,2)
 U.Number("Visuals","Skeleton / info","Visibility text Y",0,-600,600,1,function(n)F.TextY=n end,2)
 U.Number("Visuals","Skeleton / info","Overlay font size",14,10,30,1,function(n)F.TextSize=n end,2)
-U.Toggle("Visuals","Weapon / vehicles","Weapon chams",false,function(v)F.WeaponChams=v end,3,"WeaponChams")
-U.Toggle("Visuals","Weapon / vehicles","Neon material",false,function(v)F.WeaponMaterial=v end,3,"WeaponNeon")
-U.Action("Visuals","Weapon / vehicles","Weapon color: Cyan",function(b)F.WeaponColor=F.WeaponColor%#D.Palette+1;weaponTint=nil;b.Text="Weapon color: "..D.Palette[F.WeaponColor].Name end,3,"WeaponColor")
-U.Color("Visuals","Weapon / vehicles","Chams color #RRGGBB","#50DCF5",function(c)weaponTint=c end,3,"WeaponTint")
-U.Number("Visuals","Weapon / vehicles","Weapon transparency",0,0,.9,.01,function(n)F.WeaponAlpha=n end,3)
 U.Toggle("Visuals","Weapon / vehicles","Car ESP",false,function(v)F.Cars=v end,3,"Cars")
 U.Number("Visuals","Weapon / vehicles","Car range (m)",500,5,1000,1,function(n)F.CarRange=n end,3)
 U.Toggle("Misc","Item scanner","Player equipment scanner",false,function(v)F.Scanner=v end,3,"Scanner")
@@ -1508,9 +1578,247 @@ return F
 end
 
 end)()({Gui=gui,Make=make,Connect=connect,UI=U,Color=function()return playerTint or palette[state.Color].Color end,Units=function()return CONFIG.StudsPerMeter end,Palette=palette,CarrySelf=carrySelf,Items=itemData,VisibilityRange=function()return state.Range end,CircleRadius=function()return E.CircleRadius()end})
+V=(function()
+return function(D)
+local V={};local U,M,C=D.UI,D.Make,D.Connect
+local profiles={};local saved={};local elapsed=1;local stopped=false
+local materialNames={"Original"};local materials={}
+for _,item in ipairs(Enum.Material:GetEnumItems())do if item.Name~="Air"and item.Name~="Water"then table.insert(materialNames,item.Name);materials[item.Name]=item end end
+table.sort(materialNames)
+local armNames={leftarm=true,rightarm=true,leftupperarm=true,rightupperarm=true,leftlowerarm=true,rightlowerarm=true,lefthand=true,righthand=true}
+local function isArm(part,limit)
+    local x=part
+    while x and x~=limit do if armNames[x.Name:lower():gsub("[%s_]","")]then return true end;x=x.Parent end
+    return false
+end
+local function color(hex)local ok,v=pcall(Color3.fromHex,hex);return ok and v or Color3.new(1,1,1)end
+local function restore(p,s)
+    if p.Parent then
+        for prop,entry in pairs(s.Properties)do if p[prop]==entry.Last then p[prop]=entry.Original end end
+        for mesh,entry in pairs(s.Meshes)do if mesh.Parent and mesh.TextureId==""then mesh.TextureId=entry end end
+    end
+    for appearance,parent in pairs(s.Appearances)do
+        if appearance.Parent==nil then if p.Parent and parent.Parent then appearance.Parent=parent else appearance:Destroy()end end
+    end
+    if s.Highlight then s.Highlight:Destroy()end
+end
+local function put(p,s,prop,value)
+    local entry=s.Properties[prop]
+    if not entry then entry={Original=p[prop]};s.Properties[prop]=entry
+    elseif entry.Last~=nil and p[prop]~=entry.Last then entry.Original=p[prop]end
+    if p[prop]~=value then p[prop]=value end;entry.Last=p[prop]
+end
+local function apply(p,profile)
+    local s=saved[p]
+    if not s then s={Properties={},Meshes={},Appearances={}};saved[p]=s end
+    local tint=profile.Blue and Color3.fromRGB(0,100,255)or color(profile.Color)
+    put(p,s,"Color",tint)
+    local mat=profile.Blue and Enum.Material.Neon or materials[profile.Material]
+    if mat then put(p,s,"Material",mat);put(p,s,"MaterialVariant","")
+    elseif s.Properties.Material then local e=s.Properties.Material;if p.Material==e.Last then p.Material=e.Original end;s.Properties.Material=nil
+        local variant=s.Properties.MaterialVariant;if variant and p.MaterialVariant==variant.Last then p.MaterialVariant=variant.Original end;s.Properties.MaterialVariant=nil
+    end
+    local alpha=s.Properties.Transparency
+    if alpha and alpha.Last~=nil and p.Transparency~=alpha.Last then alpha.Original=p.Transparency end
+    put(p,s,"Transparency",math.max(profile.Transparency,alpha and alpha.Original or p.Transparency))
+    if p:IsA("MeshPart")then put(p,s,"TextureID","")end
+    for _,x in ipairs(p:GetChildren())do
+        if x:IsA("SpecialMesh")then if s.Meshes[x]==nil then s.Meshes[x]=x.TextureId elseif x.TextureId~=""then s.Meshes[x]=x.TextureId end;x.TextureId=""
+        elseif x:IsA("SurfaceAppearance")then s.Appearances[x]=p;x.Parent=nil end
+    end
+    local baseAlpha=s.Properties.Transparency and s.Properties.Transparency.Original or p.Transparency
+    if profile.Outline and baseAlpha<1 and p.LocalTransparencyModifier<1 then
+        if not s.Highlight then s.Highlight=M("Highlight",D.Gui,{Name="ChamsOutline",Adornee=p,FillTransparency=1,DepthMode=Enum.HighlightDepthMode.Occluded})end
+        s.Highlight.OutlineColor=color(profile.OutlineColor);s.Highlight.OutlineTransparency=0
+    elseif s.Highlight then s.Highlight:Destroy();s.Highlight=nil end
+end
+function V.Update(dt)
+    if stopped then return end
+    elapsed=elapsed+(dt or .1);if elapsed<.1 then return end;elapsed=0
+    local wanted={};local cam=workspace.CurrentCamera;local body=D.LocalBody()
+    local function collect(root,kind)
+        if not root then return end
+        for _,p in ipairs(root:GetDescendants())do if p:IsA("BasePart")and (p.Transparency<1 or saved[p])then
+            local arm=isArm(p,root);local profile
+            if arm and profiles.Arms.Enabled then profile=profiles.Arms
+            elseif kind=="Self"and profiles.Self.Enabled then profile=profiles.Self
+            elseif kind=="Weapon"and not arm and profiles.Weapon.Enabled then profile=profiles.Weapon end
+            if profile then wanted[p]=profile end
+        end end
+    end
+    collect(body,"Self")
+    collect(cam and cam:FindFirstChild("CurrentWeapon"),"Weapon")
+    collect(body and body:FindFirstChild("CurrentWeapon"),"Weapon")
+    for p,s in pairs(saved)do if not p.Parent or not wanted[p]then restore(p,s);saved[p]=nil end end
+    for p,profile in pairs(wanted)do apply(p,profile)end
+end
+function V.Export()
+    local out={};for name,p in pairs(profiles)do out[name]=table.clone(p)end;return out
+end
+function V.Import(data)
+    if type(data)~="table"then return end
+    for name,p in pairs(profiles)do local row=data[name]
+        if type(row)=="table"then
+            for _,key in ipairs({"Enabled","Blue","Outline"})do if type(row[key])=="boolean"then p[key]=row[key]end end
+            for _,key in ipairs({"Color","OutlineColor"})do if type(row[key])=="string"and row[key]:match("^#%x%x%x%x%x%x$")then p[key]=row[key]end end
+            if type(row.Transparency)=="number"and row.Transparency==row.Transparency then p.Transparency=math.clamp(row.Transparency,0,1)end
+            if row.Material=="Original"or materials[row.Material]then p.Material=row.Material end
+        end
+        for field,suffix in pairs({Enabled="Enabled",Color="Color",Material="Material",Transparency="Transparency",Outline="Outline",OutlineColor="OutlineColor",Blue="Blue"})do
+            local control=U.Controls and U.Controls["Chams"..name..suffix]
+            if control and control.Set then control.Set(p[field])end
+        end
+    end
+    elapsed=1
+end
+function V.Inspect()
+    local parts,outlines=0,0;for _,s in pairs(saved)do parts=parts+1;if s.Highlight then outlines=outlines+1 end end
+    local cam=workspace.CurrentCamera
+    return {Parts=parts,Outlines=outlines,SelfResolved=D.LocalBody()~=nil,WeaponAvailable=cam and cam:FindFirstChild("CurrentWeapon")~=nil}
+end
+function V.Cleanup()stopped=true;for p,s in pairs(saved)do restore(p,s)end;table.clear(saved)end
+for index,name in ipairs({"Self","Weapon","Arms"})do
+    local key=name;local p={Enabled=false,Color="#50DCF5",Material="SmoothPlastic",Transparency=0,Outline=false,OutlineColor="#0055FF",Blue=false};profiles[key]=p
+    local group=key.." Chams";local prefix="Chams"..key
+    U.Toggle("Visuals",group,"Enable "..key:lower().." chams",false,function(v)p.Enabled=v;elapsed=1 end,index,prefix.."Enabled")
+    U.Color("Visuals",group,"Color / palette",p.Color,function(c)p.Color="#"..c:ToHex();elapsed=1 end,index,prefix.."Color")
+    U.Choice("Visuals",group,"Material",materialNames,p.Material,function(v)p.Material=v;elapsed=1 end,index,prefix.."Material")
+    U.Number("Visuals",group,"Transparency",0,0,1,.01,function(v)p.Transparency=v;elapsed=1 end,index,prefix.."Transparency")
+    U.Toggle("Visuals",group,"Outline",false,function(v)p.Outline=v;elapsed=1 end,index,prefix.."Outline")
+    U.Color("Visuals",group,"Outline color",p.OutlineColor,function(c)p.OutlineColor="#"..c:ToHex();elapsed=1 end,index,prefix.."OutlineColor")
+    U.Toggle("Visuals",group,"Blue material preset",false,function(v)p.Blue=v;elapsed=1 end,index,prefix.."Blue")
+    local function preset(material)
+        V.Import({[key]={Enabled=true,Blue=false,Material=material,Transparency=.45,Outline=true,OutlineColor="#101018"}})
+    end
+    U.Action("Visuals",group,"Glass + dark outline",function()preset("Glass")end,index,prefix.."GlassPreset")
+    U.Action("Visuals",group,"ForceField + dark outline",function()preset("ForceField")end,index,prefix.."ForceFieldPreset")
+end
+U.Note("Visuals","Arms Chams","Arm settings override self settings on arms, including first-person Skin meshes. Camera hiding is preserved. Switching camera or respawning rebuilds the affected set.",3)
+C(workspace:GetPropertyChangedSignal("CurrentCamera"),function()elapsed=1 end)
+return V
+end
+
+end)()({Gui=gui,Make=make,Connect=connect,UI=U,Color=function()return playerTint or palette[state.Color].Color end,Units=function()return CONFIG.StudsPerMeter end,LocalBody=function()local ref=gui:FindFirstChild("LocalBody");return ref and ref.Value end})
+X=(function()
+-- Observe the game's active tracer models/bones; never manufacture a shot from a mouse click.
+return function(D)
+local X={BulletTrails=false,TrailColor="#2080FF",TrailWidth=.12,TrailLife=.35,TrailAlpha=.1,TrailBrightness=3,TrailRange=1000,TrailLimit=64,HideRadiation=false}
+local M,C,U=D.Make,D.Connect,D.UI
+local active,anchors,suppressed={},{},{};local stopped=false;local observed=0;local elapsed=0;local radNote
+local function tint()return Color3.fromHex(X.TrailColor)end
+local function retire(model)
+    local row=active[model];if not row then return end;active[model]=nil
+    if row.Connection then row.Connection:Disconnect()end
+    row.Trail.Enabled=false;game:GetService("Debris"):AddItem(row.Anchor,X.TrailLife+.1)
+end
+local function candidate(model)
+    if stopped or not X.BulletTrails or model.Parent~=workspace or not model:IsA("Model")or not model:FindFirstChild("TracerController")or not model.PrimaryPart then return end
+    if active[model]then return end
+    local count=0;for _ in pairs(active)do count=count+1 end;if count>=X.TrailLimit then return end
+    local root=model.PrimaryPart;local bone=root:FindFirstChild("Root")
+    local frame=bone and bone:IsA("Bone")and bone.TransformedWorldCFrame or root.CFrame
+    local cam=workspace.CurrentCamera;if not cam or (frame.Position-cam.CFrame.Position).Magnitude/D.Units()>X.TrailRange then return end
+    local anchor=M("Part",workspace,{Name="ZeroBulletTrail",Size=Vector3.new(.05,.05,.05),Transparency=1,Anchored=true,CanCollide=false,CanTouch=false,CanQuery=false,CFrame=frame})
+    local a=M("Attachment",anchor,{Position=Vector3.new(-X.TrailWidth*.5,0,0)})
+    local b=M("Attachment",anchor,{Position=Vector3.new(X.TrailWidth*.5,0,0)})
+    local trail=M("Trail",anchor,{Name="ObservedBulletTrail",Attachment0=a,Attachment1=b,FaceCamera=true,Color=ColorSequence.new(tint()),Lifetime=X.TrailLife,MinLength=.01,LightEmission=1,Brightness=X.TrailBrightness,Transparency=NumberSequence.new(X.TrailAlpha)})
+    local row={Anchor=anchor,Root=root,Bone=bone,Trail=trail,A=a,B=b,Last=frame.Position};active[model]=row;anchors[anchor]=true;observed=observed+1
+    row.Connection=model:GetPropertyChangedSignal("Parent"):Connect(function()if model.Parent~=workspace then retire(model)end end)
+end
+local function radiationName(x)
+    local node=x
+    for _=1,6 do if not node then break end
+        local name=node.Name:lower();if name:find("radiat",1,true)or name:find("irradi",1,true)or name:find("geiger",1,true)then return true end
+        for _,key in ipairs({"EffectType","EffectName","StatusEffect"})do local a=node:GetAttribute(key);if type(a)=="string"then a=a:lower();if a:find("radiat",1,true)or a:find("irradi",1,true)then return true end end end
+        node=node.Parent
+    end
+    return false
+end
+local function suppress(x)
+    if not X.HideRadiation or not radiationName(x)then return end
+    local prop,value
+    if x:IsA("PostEffect")or x:IsA("ParticleEmitter")or x:IsA("Beam")or x:IsA("Trail")then prop="Enabled";value=false
+    elseif x:IsA("Sound")then prop="Volume";value=0
+    elseif x:IsA("GuiObject")then local cam=workspace.CurrentCamera
+        if cam and x.AbsoluteSize.X*x.AbsoluteSize.Y>=cam.ViewportSize.X*cam.ViewportSize.Y*.15 then prop="Visible";value=false end
+    end
+    if not prop then return end
+    local entry=suppressed[x]
+    if not entry then entry={Property=prop,Original=x[prop],Value=value};suppressed[x]=entry
+    elseif x[prop]~=entry.Value then entry.Original=x[prop]end
+    if x[prop]~=value then x[prop]=value end
+end
+local function restoreRadiation()
+    for x,row in pairs(suppressed)do if x.Parent and x[row.Property]==row.Value then x[row.Property]=row.Original end end;table.clear(suppressed)
+end
+local function scanRadiation()
+    local roots={game:GetService("Lighting"),game.Players.LocalPlayer.PlayerGui,workspace.CurrentCamera}
+    for _,root in ipairs(roots)do if root then for _,x in ipairs(root:GetDescendants())do suppress(x)end end end
+end
+function X.Update(dt)
+    if stopped then return end
+    -- Cached tracer models can stay parented to Workspace between allocations.
+    -- Recheck their animated bone after the game's simulation has positioned it.
+    if X.BulletTrails then for _,model in ipairs(workspace:GetChildren())do candidate(model)end end
+    for model,row in pairs(active)do
+        if not X.BulletTrails or model.Parent~=workspace or not row.Root.Parent then retire(model)
+        else
+            local frame=row.Bone and row.Bone.Parent and row.Bone:IsA("Bone")and row.Bone.TransformedWorldCFrame or row.Root.CFrame
+            if (frame.Position-row.Last).Magnitude>512 then row.Trail:Clear()end
+            row.Anchor.CFrame=frame;row.Last=frame.Position
+            row.A.Position=Vector3.new(-X.TrailWidth*.5,0,0);row.B.Position=Vector3.new(X.TrailWidth*.5,0,0)
+            row.Trail.Color=ColorSequence.new(tint());row.Trail.Lifetime=X.TrailLife;row.Trail.Brightness=X.TrailBrightness;row.Trail.Transparency=NumberSequence.new(X.TrailAlpha)
+        end
+    end
+    for anchor in pairs(anchors)do if not anchor.Parent then anchors[anchor]=nil end end
+    elapsed=elapsed+dt;if elapsed>=.2 then elapsed=0
+        if X.HideRadiation then
+            for x,row in pairs(suppressed)do if not x.Parent then suppressed[x]=nil else suppress(x)end end
+        elseif next(suppressed)then restoreRadiation()end
+        if radNote then local count=0;for _ in pairs(suppressed)do count=count+1 end;radNote.Text=X.HideRadiation and (count>0 and "Radiation visual objects suppressed: "..count or "No radiation visual matched in this location")or "Radiation visual filter OFF"end
+    end
+end
+function X.Export()
+    local out={};for k,v in pairs(X)do if type(v)=="boolean"or type(v)=="string"or type(v)=="number"then out[k]=v end end;return out
+end
+function X.Import(data)
+    if type(data)~="table"then return end
+    for _,key in ipairs({"BulletTrails","HideRadiation"})do if type(data[key])=="boolean"then X[key]=data[key]end end
+    if type(data.TrailColor)=="string"and data.TrailColor:match("^#%x%x%x%x%x%x$")then X.TrailColor=data.TrailColor end
+    for key,bounds in pairs({TrailWidth={.02,1},TrailLife={.05,3},TrailAlpha={0,1},TrailBrightness={0,10},TrailRange={10,5000},TrailLimit={8,256}})do local v=data[key];if type(v)=="number"and v==v then X[key]=math.clamp(v,bounds[1],bounds[2])end end
+    X.TrailLimit=math.floor(X.TrailLimit)
+    if X.HideRadiation then scanRadiation()else restoreRadiation()end
+end
+function X.Inspect()
+    local live,rad=0,0;for _ in pairs(active)do live=live+1 end;for _ in pairs(suppressed)do rad=rad+1 end
+    return {ObservedBulletModels=observed,ActiveTrails=live,RadiationVisuals=rad,Source="Active TracerController model / Root bone"}
+end
+function X.Cleanup()
+    stopped=true;for _,row in pairs(active)do if row.Connection then row.Connection:Disconnect()end end;table.clear(active)
+    for anchor in pairs(anchors)do anchor:Destroy()end;table.clear(anchors);restoreRadiation()
+end
+C(workspace.ChildAdded,function(x)task.defer(function()if not stopped then candidate(x)end end)end)
+C(workspace.DescendantAdded,function(x)if X.HideRadiation then suppress(x)end end)
+C(game.Players.LocalPlayer.PlayerGui.DescendantAdded,function(x)if X.HideRadiation then task.defer(function()if not stopped then suppress(x)end end)end end)
+C(game:GetService("Lighting").DescendantAdded,function(x)if X.HideRadiation then suppress(x)end end)
+U.Toggle("Visuals","Bullet tracers","Flying bullet trails",false,function(v)X.BulletTrails=v;if v then for _,x in ipairs(workspace:GetChildren())do candidate(x)end end end,3,"BulletTrails")
+U.Color("Visuals","Bullet tracers","Trail color",X.TrailColor,function(c)X.TrailColor="#"..c:ToHex()end,3,"BulletTrailColor")
+U.Number("Visuals","Bullet tracers","Width (studs)",X.TrailWidth,.02,1,.01,function(v)X.TrailWidth=v end,3,"BulletTrailWidth")
+U.Number("Visuals","Bullet tracers","Lifetime (seconds)",X.TrailLife,.05,3,.05,function(v)X.TrailLife=v end,3,"BulletTrailLife")
+U.Number("Visuals","Bullet tracers","Transparency",X.TrailAlpha,0,1,.01,function(v)X.TrailAlpha=v end,3,"BulletTrailAlpha")
+U.Number("Visuals","Bullet tracers","Brightness",X.TrailBrightness,0,10,.1,function(v)X.TrailBrightness=v end,3,"BulletTrailBrightness")
+U.Number("Visuals","Bullet tracers","Range (m)",X.TrailRange,10,5000,10,function(v)X.TrailRange=v end,3,"BulletTrailRange")
+U.Note("Visuals","Bullet tracers","Follows the game's flying tracer object, including its animated Root bone. Shots without a streamed tracer object cannot be shown. No click-based fake trajectory is generated.",3)
+U.Toggle("World","Radiation visuals","Hide radiation visuals",false,function(v)X.HideRadiation=v;if v then scanRadiation()else restoreRadiation()end end,2,"HideRadiation")
+radNote=U.Note("World","Radiation visuals","Radiation visual filter OFF",2)
+U.Note("World","Radiation visuals","Filters matched radiation/irradiation overlays, post effects, particles and Geiger audio. Irradiation health drain and the status HUD are unchanged. Enter the zone to verify the matched count.",2)
+return X
+end
+
+end)()({Gui=gui,Make=make,Connect=connect,UI=U,Color=function()return playerTint or palette[state.Color].Color end,Units=function()return CONFIG.StudsPerMeter end})
 local function snapshot()
     return {State={Enabled=state.Enabled,Labels=state.Labels,Color=state.Color,Range=state.Range},Units=CONFIG.StudsPerMeter,
-        UI=U.Export(),Extras=E.Export(),Targeting=F.Export()}
+        UI=U.Export(),Extras=E.Export(),Targeting=F.Export(),Chams=V.Export(),Effects=X.Export()}
 end
 local function apply(data)
     if type(data)~="table"then error("Invalid settings")end
@@ -1521,7 +1829,12 @@ local function apply(data)
         if type(data.State.Color)=="number"then state.Color=math.clamp(math.floor(data.State.Color),1,#palette)end
         if type(data.State.Range)=="number"then state.Range=math.clamp(data.State.Range,5,5000)end
     end
-    E.Import(data.Extras);F.Import(data.Targeting);U.Import(data.UI)
+    E.Import(data.Extras);F.Import(data.Targeting);V.Import(data.Chams);X.Import(data.Effects)
+    if data.Chams==nil and type(data.Targeting)=="table"then
+        local legacy=data.Targeting;local values=data.UI and data.UI.Values or {}
+        V.Import({Weapon={Enabled=legacy.WeaponChams==true,Transparency=legacy.WeaponAlpha,Material=legacy.WeaponMaterial and "Neon"or "SmoothPlastic",Color=values.WeaponTint or "#50DCF5"}})
+    end
+    U.Import(data.UI)
     U.Controls.BodyESP.Set(state.Enabled);U.Controls.Distances.Set(state.Labels);U.Controls.Radius.Set(state.Range)
     U.Controls.Color.Button.Text="Color: "..palette[state.Color].Name
 end
@@ -1645,7 +1958,7 @@ command.OnInvoke=function(action,value)
         return {Inside=F.InFOV(cam,inside.Origin+inside.Direction*50,radius),OutsideExcluded=not F.InFOV(cam,outside.Origin+outside.Direction*50,radius),BehindExcluded=not F.InFOV(cam,cam.CFrame.Position-cam.CFrame.LookVector*50,radius)}
     elseif action~="Inspect"then if not E.Action(action,value)then return {Error="Unknown action"}end end
     update();local count=0;for _ in pairs(marks)do count=count+1 end
-    return {Version=CONFIG.Version,Marks=count,Menu=U.Open,Minimized=U.Minimized,Pointer=pointer.Visible,CursorBehavior=I.MouseBehavior.Name,CursorModal=cursorModal.Visible,Bindings=U.Bindings,Extras=E.Inspect(),Targeting=F.Inspect()}
+    return {Version=CONFIG.Version,Marks=count,Menu=U.Open,Minimized=U.Minimized,Pointer=pointer.Visible,CursorBehavior=I.MouseBehavior.Name,CursorModal=cursorModal.Visible,Bindings=U.Bindings,Extras=E.Inspect(),Targeting=F.Inspect(),Chams=V.Inspect(),Effects=X.Inspect()}
 end
 local elapsed=0
 connect(Run.Heartbeat,function(dt)
@@ -1677,7 +1990,7 @@ Run:BindToRenderStep(renderName,Enum.RenderPriority.Last.Value+3,function(dt)
     else releaseCursor()end
     local ok,err=pcall(function()
         E.CircleForce=F.Aim or F.Trigger or F.LeadPoint
-        E.SceneRender();F.Render(dt);E.Render(marks)
+        E.SceneRender();F.Render(dt);E.Render(marks);V.Update(dt);X.Update(dt)
     end)
     if not ok and tostring(err)~=lastError then lastError=tostring(err);warn("[zero render] "..lastError)end
 end)

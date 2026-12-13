@@ -16,8 +16,8 @@ local lootOn,lootRadius,lootText,lootLimit=false,75,14,300
 local search,exclude,minQuantity="","",1
 local lootX,lootY=0,0
 local categories={"Weapons","Ammo","Medicine","Food","Gear","Other","Containers"}
-local filters,colors,ranges={}, {}, {}
-for i,k in ipairs(categories)do filters[k]=true;colors[k]=i%4+1;ranges[k]=75 end
+local filters,colors={}, {}
+for i,k in ipairs(categories)do filters[k]=true;colors[k]=i%4+1 end
 local lootMarks,boxes={},{}
 local tracerFrames={}
 E.Tracers=false;E.TracerMode="Crosshair";E.TracerColor=Color3.fromRGB(180,100,255)
@@ -189,7 +189,7 @@ local function lootUpdate()
                     knownNames[name]=true
                     local dist=(pos-cam.CFrame.Position).Magnitude / D.Units()
                     local n=tonumber(x:GetAttribute("Quantity"))or 1
-                    if filters[cat]and dist<=math.min(lootRadius,ranges[cat])and n>=minQuantity
+                    if filters[cat]and dist<=lootRadius and n>=minQuantity
                         and (not onlySelected or selectedNames[lower]or id and selectedNames["item #"..tostring(id)])and (search==""or string.find(lower,search,1,true))and (exclude==""or not string.find(lower,exclude,1,true))then
                         table.insert(candidates,{Object=x,Part=p,Pos=pos,Category=cat,Name=name,Distance=dist,Quantity=n})
                     end
@@ -293,7 +293,7 @@ function E.Action(action,value)
     elseif action=="Fill"then E.Fill=value==true
     elseif action=="HP"then E.HP=value==true
     elseif action=="Loot"then lootOn=value==true;lootUpdate()
-    elseif action=="LootRadius"then lootRadius=math.clamp(tonumber(value)or 75,5,1000)
+    elseif action=="LootRadius"then lootRadius=math.clamp(tonumber(value)or 75,5,5000)
     elseif action=="Clock"then clock=math.clamp(tonumber(value)or 12,0,24)
     elseif action=="FOV"then fov=math.clamp(tonumber(value)or 40,15,100)
     elseif modes[action]~=nil then setScene(action,value)
@@ -322,7 +322,8 @@ row("HP if available: OFF",function(b)E.HP=not E.HP;b.Text="HP if available: "..
 E.Sections.Loot=y
 page,groupName,column="Loot","General",1
 row("Loot ESP: OFF",function(b)lootOn=not lootOn;b.Text="Loot ESP: "..(lootOn and "ON"or "OFF");lootUpdate()end)
-numberRow("Loot radius (m)",75,5,1000,function(n)lootRadius=n end)
+numberRow("Loot radius (m)",75,5,5000,function(n)lootRadius=n end)
+D.UI.Note("Loot","General","One shared search radius for weapons, ammunition, gear, supplies and containers. Category filters only select types; they do not impose another radius.",1)
 numberRow("Loot text size",14,10,30,function(n)lootText=n end)
 numberRow("Loot text X (px)",0,-500,500,function(n)lootX=n end)
 numberRow("Loot text Y (px)",0,-500,500,function(n)lootY=n end)
@@ -333,7 +334,6 @@ textRow("Exclude name or Item #ID",function(s)exclude=s end)
 for i,cat in ipairs(categories)do local key=cat
     page,groupName,column="Loot",cat,i%2+2
     row(key..": ON",function(b)filters[key]=not filters[key];b.Text=key..": "..(filters[key]and "ON"or "OFF")end)
-    numberRow(key.." radius (m)",75,5,1000,function(n)ranges[key]=n end)
     row(key.." color",function(b)colors[key]=colors[key]%#D.Palette+1;b.Text=key..": "..D.Palette[colors[key]].Name end)
 end
 page,groupName,column="Loot","Specific items",1
@@ -360,7 +360,7 @@ end
 function E.Export()
     return {Tracers=E.Tracers,TracerMode=E.TracerMode,TextSize=E.TextSize,BoxStyle=E.BoxStyle,Fill=E.Fill,FillAlpha=E.FillAlpha,OutlineAlpha=E.OutlineAlpha,HP=E.HP,TextX=E.TextX or 0,TextY=E.TextY or 0,
         Modes=modes,FOV=fov,Clock=clock,Loot=lootOn,LootRadius=lootRadius,LootText=lootText,LootLimit=lootLimit,Search=search,Exclude=exclude,MinimumQuantity=minQuantity,
-        Filters=filters,Colors=colors,Ranges=ranges,Selected=selectedNames,OnlySelected=onlySelected,Circle=circleOn,CircleRadius=circleRadius,LootX=lootX,LootY=lootY}
+        Filters=filters,Colors=colors,Selected=selectedNames,OnlySelected=onlySelected,Circle=circleOn,CircleRadius=circleRadius,LootX=lootX,LootY=lootY}
 end
 function E.Import(data)
     if type(data)~="table"then return end
@@ -373,14 +373,13 @@ function E.Import(data)
     if type(data.Fill)=="boolean"then E.Fill=data.Fill end;if type(data.HP)=="boolean"then E.HP=data.HP end
     if type(data.Loot)=="boolean"then lootOn=data.Loot end
     if type(data.OnlySelected)=="boolean"then onlySelected=data.OnlySelected end
-    lootRadius=number("LootRadius",5,1000,lootRadius);lootText=number("LootText",10,30,lootText);lootLimit=math.floor(number("LootLimit",25,2000,lootLimit))
+    lootRadius=number("LootRadius",5,5000,lootRadius);lootText=number("LootText",10,30,lootText);lootLimit=math.floor(number("LootLimit",25,2000,lootLimit))
     lootX=number("LootX",-500,500,0);lootY=number("LootY",-500,500,0);minQuantity=number("MinimumQuantity",1,1000,minQuantity)
     fov=number("FOV",15,100,fov);clock=number("Clock",0,24,clock);circleRadius=number("CircleRadius",20,600,circleRadius)
     if type(data.Circle)=="boolean"then circleOn=data.Circle end
     if type(data.Search)=="string"then search=string.sub(data.Search,1,200)end;if type(data.Exclude)=="string"then exclude=string.sub(data.Exclude,1,200)end
     for _,key in ipairs(categories)do
         if type(data.Filters)=="table"and type(data.Filters[key])=="boolean"then filters[key]=data.Filters[key]end
-        if type(data.Ranges)=="table"and type(data.Ranges[key])=="number"then ranges[key]=math.clamp(data.Ranges[key],5,1000)end
         if type(data.Colors)=="table"and type(data.Colors[key])=="number"then colors[key]=math.clamp(math.floor(data.Colors[key]),1,#D.Palette)end
     end
     if type(data.Selected)=="table"then table.clear(selectedNames);for key,v in pairs(data.Selected)do if type(key)=="string"and v==true then selectedNames[key]=true end end end

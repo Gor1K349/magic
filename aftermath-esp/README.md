@@ -1,10 +1,24 @@
-# Aftermath 0.4.9 - test candidate
+# Aftermath 0.5.0 - test candidate
 
-Target: Roblox place 112237800564065, observed build 353. Stable main and the JJS scripts are unchanged.
+Target: Roblox place 112237800564065. Current integration checks: build 355. Other repository folders, including the existing JJS scripts, are unchanged.
 
-Build: `node aftermath-esp/build.cjs` (Node.js; no npm dependencies). Generated standalone entry: `aftermath-esp/script.luau`. Sources: main, ui, extras, inventory, targeting, configs. probe-events is a separate bounded diagnostic capture.
+Build: `node aftermath-esp/build.cjs` (Node.js; no npm dependencies). Generated standalone entry: `aftermath-esp/script.luau`. Sources: main, ui, pickers, extras, inventory, targeting, configs, chams, effects. probe-events is a separate bounded diagnostic capture.
 
 
+## 0.5.0 chams, palette, projectile trails and prediction controls
+
+- Loot uses one shared `Loot radius (m)` (5-5000 m). Category radii were removed; old `Ranges` values and their UI controls are ignored on import. Type/name/quantity/selected-item filters remain. Distance units and player ESP calculations are unchanged.
+- Self, weapon and arms have independent color, material, transparency, outline and outline color. Click a color swatch for an HSV palette or enter a hex color. Material opens a scrolling list. Blue Neon, Glass + dark outline and ForceField + dark outline presets are available per group.
+- Chams follow the resolved own rig and CurrentWeapon replacements. Named arm ancestors (including first-person Skin children of Left Arm / Right Arm) take precedence over self/weapon styling. Hidden parts remain hidden. Original material, color, transparency, texture IDs and detached SurfaceAppearance instances are restored on disable, replacement and unload. Float properties retain their actual engine readback to avoid losing original transparency.
+- Bullet trails observe actual active TracerController models, including the animated Root bone in DefaultBulletBone. Color, width, lifetime, brightness, transparency and range are configurable. Cached models are rechecked after positioning. A click or ammo change does not fabricate a trajectory. Shots without an available client tracer model are outside this observer's coverage.
+- Enable prediction is a separate master switch. Below Disable prediction below (m), default 20 m, camera aim and synced trigger use the current body point. Manual lead adds target motion time only; gravity compensation uses actual projectile flight time. An obstructed predicted point still falls back to a currently visible body.
+- Hide radiation visuals suppresses explicitly matched radiation/irradiation overlays, post effects, particles and Geiger sounds, with restoration on disable. It preserves status HUD and server-side irradiation damage. The live Nuclear Powerplant effect has not yet been profiled in-zone; a zero match count is reported instead of claiming suppression.
+
+Validation: generated build and live Luau compilation/startup passed on build 355. Engine fixtures verified independent chams, material/blue presets, arm precedence, rig replacement, texture detachment/restoration, outlines, transparency restoration and the Glass/ForceField presets. Palette open/close handlers were exercised. Projectile-bone tracking/retirement and a named radiation-effect fixture (while retaining an unrelated blur) passed. Shared loot radius, legacy-cap removal, distance labels and category filters passed. Prediction tests cover the master switch, near-range body alignment, unchanged gravity when manual latency changes, and synced aim/trigger points.
+
+Obstacle climbing was deferred at the user's request and is omitted from this release. An actual controller test rose roughly 20 studs before the server corrected the movement; it is not a completed movement feature.
+
+Earlier sections describe earlier versions and their validation limits.
 ## 0.4.9 trigger modes and aim target retention
 
 Triggerbot / Mode cycles between Under crosshair, Fire on FOV entry and Sync with aimbot. Under crosshair requires an actual body hit. FOV entry fires when any visible body part's projected bounds enter its independent circle, without moving the aim. Sync requires enabled/held aim, the same target and alignment to the shared predicted aim point within Sync alignment (px). Sync accepts a valid lead point even when the current body is no longer under the center ray. Each mode retains trigger's independent hold binding, ammunition, reload, timing and pause checks. Legacy configs default to Under crosshair.

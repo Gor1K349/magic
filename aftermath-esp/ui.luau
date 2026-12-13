@@ -18,7 +18,7 @@ end
 U.Panel=M("Frame",D.Gui,{Name="Menu",Size=UDim2.fromOffset(1024,650),Position=UDim2.fromOffset(24,48),
     BackgroundColor3=Color3.fromRGB(10,9,15),BorderSizePixel=2,BorderColor3=accent,Active=true,ZIndex=20})
 local scale=M("UIScale",U.Panel,{Scale=1})
-local title=text(U.Panel,"ZERO / AFTERMATH   |   0.4.9",UDim2.fromOffset(16,0),UDim2.new(1,-140,0,42));title.Active=true
+local title=text(U.Panel,"ZERO / AFTERMATH   |   0.5.0",UDim2.fromOffset(16,0),UDim2.new(1,-140,0,42));title.Active=true
 local close=button(U.Panel,"X",UDim2.new(1,-46,0,8),UDim2.fromOffset(32,26))
 local mini=button(U.Panel,"_",UDim2.new(1,-86,0,8),UDim2.fromOffset(32,26))
 C(close.Activated,D.Unload)
@@ -148,24 +148,7 @@ end
 function U.Note(page,groupName,value,column)
     local p,g=group(page,groupName,column);local t=text(g.Frame,value,UDim2.fromOffset(10,g.Y),UDim2.new(1,-20,0,60));t.TextWrapped=true;t.TextSize=12;grow(p,g,66);return t
 end
-function U.Color(page,groupName,label,initial,fn,column,id)
-    id=id or page.."/"..groupName.."/"..label
-    local p,g=group(page,groupName,column);local y=g.Y;local current=initial
-    text(g.Frame,label,UDim2.fromOffset(10,y),UDim2.new(1,-120,0,26))
-    local input=M("TextBox",g.Frame,{Text=initial,Position=UDim2.new(1,-108,0,y),Size=UDim2.fromOffset(98,26),ClearTextOnFocus=false,
-        BackgroundColor3=Color3.fromRGB(9,8,13),TextColor3=Color3.new(1,1,1),Font=Enum.Font.Code,TextSize=14})
-    local function set(s)
-        if type(s)~="string"then return end
-        local hex=s:gsub("#",""):gsub("%s","")
-        if #hex==6 and hex:match("^%x+$")then
-            current="#"..hex:upper();fn(Color3.fromRGB(tonumber(hex:sub(1,2),16),tonumber(hex:sub(3,4),16),tonumber(hex:sub(5,6),16)))
-        end
-        input.Text=current
-    end
-    C(input.FocusLost,function()set(input.Text)end)
-    U.Controls[id]={Set=set,Get=function()return current end,Box=input};grow(p,g,36);set(initial)
-    return set
-end
+--[[ZERO_PICKERS]]
 function U.SetAccent(color)
     accent=color;U.Accent=color;U.Panel.BorderColor3=color
     for name,b in pairs(tabButtons)do b.BackgroundColor3=name==U.Active and accent or Color3.fromRGB(23,22,30)end
@@ -201,6 +184,7 @@ function U.Multi(page,groupName,provider,selected,column,onChange)
     rebuild();return rebuild
 end
 function U.SetOpen(value)
+    if not value and U.ClosePopups then U.ClosePopups()end
     if value==true and U.Minimized and U.SetMinimized then U.SetMinimized(false)end
     U.Open=value==true;U.Panel.Visible=U.Open;dragging=nil
     if not U.Open then U.FreeCursor=false;if U.Controls.FreeCursor then U.Controls.FreeCursor.Set(false)end;U.Capture=nil;local box=I:GetFocusedTextBox();if box and box:IsDescendantOf(D.Gui)then box:ReleaseFocus()end end
@@ -239,6 +223,7 @@ end)
 C(I.WindowFocusReleased,function()U.Focused=false;dragging=nil;moving=nil;resizing=nil end)
 C(I.WindowFocused,function()U.Focused=true end)
 function U.SetMinimized(value)
+    if value and U.ClosePopups then U.ClosePopups()end
     U.Minimized=value==true;dragging=nil;moving=nil;resizing=nil;U.Capture=nil
     if U.Minimized then U.FreeCursor=false;if U.Controls.FreeCursor then U.Controls.FreeCursor.Set(false)end;local box=I:GetFocusedTextBox();if box and box:IsDescendantOf(D.Gui)then box:ReleaseFocus()end end
     U.Panel.Size=UDim2.fromOffset(U.WindowWidth,U.Minimized and 42 or U.WindowHeight)

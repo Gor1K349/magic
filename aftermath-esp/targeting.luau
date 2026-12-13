@@ -20,7 +20,7 @@ local function rayParams()
     return params
 end
 local F={Aim=false,Trigger=false,MouseAim=type(mousemoverel)=="function",InputGain=1,LeadPoint=false,Skeleton=false,Info=false,Visibility=true,Cars=false,AutoPrediction=true,Scanner=false,ScannerX=20,ScannerY=300,ScannerRange=500,
-    Smooth=8,VelocityResponse=8,LeadMs=0,BulletSpeed=0,Drop=0,Reaction=120,TriggerDelay=160,
+    Smooth=8,VelocityResponse=8,PredictionEnabled=true,PredictionMinimum=20,LeadMs=0,BulletSpeed=0,Drop=0,Reaction=120,TriggerDelay=160,
     Range=250,Minimum=0,InfoFOV=180,TextSize=14,TextX=0,TextY=0,TargetPart="Head",TriggerMode="Crosshair",TriggerFOV=35,SyncTolerance=4,
     InfoX=24,InfoY=120,WeaponChams=false,WeaponAlpha=0,WeaponMaterial=false,WeaponColor=2,CarRange=500}
 local samples,lines,cars,weaponSaved={},{},{},{}
@@ -192,16 +192,17 @@ function F.Intercept(relative,velocity,speed)
     return t1>0 and t1 or (t2>0 and t2 or nil)
 end
 local function predict(c,pos,cam)
+    if not F.PredictionEnabled or (pos-cam.CFrame.Position).Magnitude/D.Units()<F.PredictionMinimum then return nil end
     local v=samples[c]and samples[c].Velocity or Vector3.zero
-    local time=F.LeadMs/1000
+    local flight=0
     local speed=F.AutoPrediction and automatic.Speed or F.BulletSpeed*D.Units()
     if F.AutoPrediction and not automatic.Valid then return nil end
-    if speed>0 then local solved=F.Intercept(pos-cam.CFrame.Position,v,speed);if not solved then return nil end;time=time+solved end
-    time=math.min(time,2)
-    local drop=.5*F.Drop*D.Units()*time*time
+    if speed>0 then local solved=F.Intercept(pos-cam.CFrame.Position,v,speed);if not solved then return nil end;flight=math.min(solved,2)end
+    local time=math.min(flight+F.LeadMs/1000,2)
+    local drop=.5*F.Drop*D.Units()*flight*flight
     if F.AutoPrediction then
         if not ballisticHelper or not activeDefinition then return nil end
-        local ok,measured=pcall(ballisticHelper.GetBulletDrop,ballisticHelper,activeDefinition,speed*time)
+        local ok,measured=pcall(ballisticHelper.GetBulletDrop,ballisticHelper,activeDefinition,speed*flight)
         if not ok or type(measured)~="number"or measured~=measured or math.abs(measured)>100000 then return nil end
         drop=measured
     end
@@ -333,21 +334,7 @@ local function info(target)
     table.insert(rows,target.Visible and "VISIBLE"or "NOT VISIBLE")
     card.Size=UDim2.fromOffset(320,16+#rows*18);cardText.Text=table.concat(rows,"\n")
 end
-local function weaponChams()
-    local cam=workspace.CurrentCamera;local weapon=cam and cam:FindFirstChild("CurrentWeapon")
-    for p,s in pairs(weaponSaved)do
-        if not F.WeaponChams or not p.Parent or not weapon or not p:IsDescendantOf(weapon)then
-            if p.Parent then if p.Color==s.LastColor then p.Color=s.Color end;if p.Material==s.LastMaterial then p.Material=s.Material end;if p.Transparency==s.LastAlpha then p.Transparency=s.Alpha end end
-            weaponSaved[p]=nil
-        end
-    end
-    if not F.WeaponChams or not weapon then return end
-    for _,p in ipairs(weapon:GetDescendants())do if p:IsA("BasePart")and (p.Transparency<1 or weaponSaved[p])then
-        local s=weaponSaved[p];if not s then s={Color=p.Color,Material=p.Material,Alpha=p.Transparency};weaponSaved[p]=s end
-        p.Color=weaponTint or D.Palette[F.WeaponColor].Color;p.Material=F.WeaponMaterial and Enum.Material.Neon or Enum.Material.SmoothPlastic;p.Transparency=F.WeaponAlpha
-        s.LastColor=p.Color;s.LastMaterial=p.Material;s.LastAlpha=p.Transparency
-    end end
-end
+local function weaponChams()end -- Legacy settings migrate to chams.luau.
 local carsOn=false
 local function updateCars()
     if not F.Cars then for m,b in pairs(cars)do b:Destroy();cars[m]=nil end;return end
@@ -539,7 +526,7 @@ function F.Import(data)
     for k,v in pairs(data)do if type(F[k])==type(v)and (type(v)=="boolean"or type(v)=="number"or type(v)=="string")then
         if type(v)~="number"or v==v and math.abs(v)<100000 then F[k]=v end
     end end
-    local limits={InputGain={.05,5},Smooth={1,40},VelocityResponse={1,40},LeadMs={0,500},BulletSpeed={0,3000},Drop={0,100},Reaction={0,1000},TriggerDelay={60,1500},
+    local limits={PredictionMinimum={0,250},InputGain={.05,5},Smooth={1,40},VelocityResponse={1,40},LeadMs={0,500},BulletSpeed={0,3000},Drop={0,100},Reaction={0,1000},TriggerDelay={60,1500},
         Range={5,5000},Minimum={0,20},InfoFOV={10,500},TextSize={10,30},TextX={-800,800},TextY={-600,600},InfoX={0,2000},InfoY={0,1200},ScannerX={0,3000},ScannerY={0,2000},ScannerRange={5,5000},
         TriggerFOV={1,600},SyncTolerance={1,30},WeaponAlpha={0,.9},WeaponColor={1,#D.Palette},CarRange={5,1000}}
     for k,bounds in pairs(limits)do F[k]=math.clamp(F[k],bounds[1],bounds[2])end
@@ -564,6 +551,9 @@ U.Number("Aimbot","Camera aim","Minimum range (m)",0,0,20,.1,function(n)F.Minimu
 U.Number("Aimbot","Camera aim","Response rate",8,1,40,.1,function(n)F.Smooth=n end,1)
 aimStatus=U.Note("Aimbot","Camera aim","Aim OFF",1)
 U.Number("Aimbot","Prediction","Manual lead (ms)",0,0,500,1,function(n)F.LeadMs=n end,2)
+U.Toggle("Aimbot","Prediction","Enable prediction",true,function(v)F.PredictionEnabled=v end,2,"PredictionEnabled")
+U.Number("Aimbot","Prediction","Disable prediction below (m)",20,0,250,1,function(n)F.PredictionMinimum=n end,2,"PredictionMinimum")
+U.Note("Aimbot","Prediction","Below this distance aim and synced trigger use the current body position. Manual lead affects target movement only; gravity compensation uses projectile flight time.",2)
 U.Toggle("Aimbot","Prediction","Automatic weapon profile",true,function(v)F.AutoPrediction=v end,2,"AutoPrediction")
 U.Number("Aimbot","Prediction","Projectile speed (m/s)",0,0,3000,1,function(n)F.BulletSpeed=n end,2)
 U.Number("Aimbot","Prediction","Projectile drop (m/s2)",0,0,100,.1,function(n)F.Drop=n end,2)
@@ -600,11 +590,6 @@ U.Number("Visuals","Skeleton / info","Info Y",120,0,1200,1,function(n)F.InfoY=n 
 U.Number("Visuals","Skeleton / info","Visibility text X",0,-800,800,1,function(n)F.TextX=n end,2)
 U.Number("Visuals","Skeleton / info","Visibility text Y",0,-600,600,1,function(n)F.TextY=n end,2)
 U.Number("Visuals","Skeleton / info","Overlay font size",14,10,30,1,function(n)F.TextSize=n end,2)
-U.Toggle("Visuals","Weapon / vehicles","Weapon chams",false,function(v)F.WeaponChams=v end,3,"WeaponChams")
-U.Toggle("Visuals","Weapon / vehicles","Neon material",false,function(v)F.WeaponMaterial=v end,3,"WeaponNeon")
-U.Action("Visuals","Weapon / vehicles","Weapon color: Cyan",function(b)F.WeaponColor=F.WeaponColor%#D.Palette+1;weaponTint=nil;b.Text="Weapon color: "..D.Palette[F.WeaponColor].Name end,3,"WeaponColor")
-U.Color("Visuals","Weapon / vehicles","Chams color #RRGGBB","#50DCF5",function(c)weaponTint=c end,3,"WeaponTint")
-U.Number("Visuals","Weapon / vehicles","Weapon transparency",0,0,.9,.01,function(n)F.WeaponAlpha=n end,3)
 U.Toggle("Visuals","Weapon / vehicles","Car ESP",false,function(v)F.Cars=v end,3,"Cars")
 U.Number("Visuals","Weapon / vehicles","Car range (m)",500,5,1000,1,function(n)F.CarRange=n end,3)
 U.Toggle("Misc","Item scanner","Player equipment scanner",false,function(v)F.Scanner=v end,3,"Scanner")

@@ -1,6 +1,6 @@
--- zero Aftermath 0.4.9 | public Instance profile: place 112237800564065/build 353.
+-- zero Aftermath 0.5.0 | public Instance profile: place 112237800564065/build 353.
 assert(game.PlaceId==112237800564065,"Aftermath: wrong place")
-local CONFIG={Version="0.4.9",StudsPerMeter=7,Radius=5000,GuiName="ZeroAftermathESP"}
+local CONFIG={Version="0.5.0",StudsPerMeter=7,Radius=5000,GuiName="ZeroAftermathESP"}
 local P=game:GetService("Players");local Run=game:GetService("RunService");local I=game:GetService("UserInputService")
 local G=game:GetService("GuiService");local me=P.LocalPlayer;assert(me,"Client required")
 local pg=me:WaitForChild("PlayerGui",15);assert(pg,"PlayerGui unavailable")
@@ -17,7 +17,7 @@ if previous then
     local stop=previous:FindFirstChild("Stop");if stop then stop:Fire()end;previous:Destroy()
 end
 local connections,marks={},{}
-local U,E,F;local stopped,focused=false,true
+local U,E,F,V,X;local stopped,focused=false,true
 local renderName="ZeroAftermath_"..game:GetService("HttpService"):GenerateGUID(false)
 local state={Enabled=false,Labels=true,Color=1,Range=5000}
 local palette={{Name="White",Color=Color3.fromRGB(240,240,245)},{Name="Cyan",Color=Color3.fromRGB(80,220,245)},
@@ -40,7 +40,7 @@ end
 local function cleanup()
     if stopped then return end;stopped=true
     for _,c in ipairs(connections)do c:Disconnect()end;Run:UnbindFromRenderStep(renderName);Run:UnbindFromRenderStep(renderName.."_cursor")
-    releaseCursor();if F then F.Cleanup()end;if E then E.Cleanup()end
+    releaseCursor();if X then X.Cleanup()end;if V then V.Cleanup()end;if F then F.Cleanup()end;if E then E.Cleanup()end
     for c in pairs(marks)do remove(c)end;gui:Destroy()
 end
 connect(stop.Event,cleanup);connect(gui.Destroying,cleanup)
@@ -58,9 +58,11 @@ U.Note("Config","Input","RightShift is reserved for the menu. Other binds start 
 --[[ZERO_EXTRAS]]
 --[[ZERO_INVENTORY]]
 --[[ZERO_TARGETING]]
+--[[ZERO_CHAMS]]
+--[[ZERO_EFFECTS]]
 local function snapshot()
     return {State={Enabled=state.Enabled,Labels=state.Labels,Color=state.Color,Range=state.Range},Units=CONFIG.StudsPerMeter,
-        UI=U.Export(),Extras=E.Export(),Targeting=F.Export()}
+        UI=U.Export(),Extras=E.Export(),Targeting=F.Export(),Chams=V.Export(),Effects=X.Export()}
 end
 local function apply(data)
     if type(data)~="table"then error("Invalid settings")end
@@ -71,7 +73,12 @@ local function apply(data)
         if type(data.State.Color)=="number"then state.Color=math.clamp(math.floor(data.State.Color),1,#palette)end
         if type(data.State.Range)=="number"then state.Range=math.clamp(data.State.Range,5,5000)end
     end
-    E.Import(data.Extras);F.Import(data.Targeting);U.Import(data.UI)
+    E.Import(data.Extras);F.Import(data.Targeting);V.Import(data.Chams);X.Import(data.Effects)
+    if data.Chams==nil and type(data.Targeting)=="table"then
+        local legacy=data.Targeting;local values=data.UI and data.UI.Values or {}
+        V.Import({Weapon={Enabled=legacy.WeaponChams==true,Transparency=legacy.WeaponAlpha,Material=legacy.WeaponMaterial and "Neon"or "SmoothPlastic",Color=values.WeaponTint or "#50DCF5"}})
+    end
+    U.Import(data.UI)
     U.Controls.BodyESP.Set(state.Enabled);U.Controls.Distances.Set(state.Labels);U.Controls.Radius.Set(state.Range)
     U.Controls.Color.Button.Text="Color: "..palette[state.Color].Name
 end
@@ -142,7 +149,7 @@ command.OnInvoke=function(action,value)
         return {Inside=F.InFOV(cam,inside.Origin+inside.Direction*50,radius),OutsideExcluded=not F.InFOV(cam,outside.Origin+outside.Direction*50,radius),BehindExcluded=not F.InFOV(cam,cam.CFrame.Position-cam.CFrame.LookVector*50,radius)}
     elseif action~="Inspect"then if not E.Action(action,value)then return {Error="Unknown action"}end end
     update();local count=0;for _ in pairs(marks)do count=count+1 end
-    return {Version=CONFIG.Version,Marks=count,Menu=U.Open,Minimized=U.Minimized,Pointer=pointer.Visible,CursorBehavior=I.MouseBehavior.Name,CursorModal=cursorModal.Visible,Bindings=U.Bindings,Extras=E.Inspect(),Targeting=F.Inspect()}
+    return {Version=CONFIG.Version,Marks=count,Menu=U.Open,Minimized=U.Minimized,Pointer=pointer.Visible,CursorBehavior=I.MouseBehavior.Name,CursorModal=cursorModal.Visible,Bindings=U.Bindings,Extras=E.Inspect(),Targeting=F.Inspect(),Chams=V.Inspect(),Effects=X.Inspect()}
 end
 local elapsed=0
 connect(Run.Heartbeat,function(dt)
@@ -174,7 +181,7 @@ Run:BindToRenderStep(renderName,Enum.RenderPriority.Last.Value+3,function(dt)
     else releaseCursor()end
     local ok,err=pcall(function()
         E.CircleForce=F.Aim or F.Trigger or F.LeadPoint
-        E.SceneRender();F.Render(dt);E.Render(marks)
+        E.SceneRender();F.Render(dt);E.Render(marks);V.Update(dt);X.Update(dt)
     end)
     if not ok and tostring(err)~=lastError then lastError=tostring(err);warn("[zero render] "..lastError)end
 end)
