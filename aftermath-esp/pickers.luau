@@ -2,7 +2,7 @@
 return function(U,D)
 local M,C=D.Make,D.Connect
 local I=game:GetService("UserInputService");local G=game:GetService("GuiService")
-local popup=M("Frame",D.Gui,{Name="ColorPalette",Size=UDim2.fromOffset(350,322),Position=UDim2.new(.5,-175,.5,-161),BackgroundColor3=Color3.fromRGB(30,30,35),BorderColor3=Color3.fromRGB(181,222,229),Visible=false,ZIndex=200})
+local popup=M("Frame",D.Gui,{Name="ColorPalette",Size=UDim2.fromOffset(350,322),Position=UDim2.new(.5,-175,.5,-161),BackgroundColor3=Color3.fromRGB(28,28,30),BorderColor3=Color3.fromRGB(173,213,223),Visible=false,ZIndex=200})
 local function label(parent,text,pos,size)return M("TextLabel",parent,{Text=text,Position=pos,Size=size,BackgroundTransparency=1,TextColor3=Color3.new(1,1,1),Font=Enum.Font.Code,TextSize=13,ZIndex=202})end
 local title=label(popup,"Color palette",UDim2.fromOffset(10,4),UDim2.fromOffset(285,25))
 local close=M("TextButton",popup,{Text="X",Position=UDim2.fromOffset(315,4),Size=UDim2.fromOffset(28,25),BackgroundColor3=Color3.fromRGB(43,43,49),TextColor3=Color3.new(1,1,1),ZIndex=203})
@@ -21,7 +21,7 @@ local preview=M("Frame",popup,{Position=UDim2.fromOffset(12,278),Size=UDim2.from
 local hex=M("TextBox",popup,{Position=UDim2.fromOffset(94,278),Size=UDim2.fromOffset(140,30),Text="#FFFFFF",ClearTextOnFocus=false,BackgroundColor3=Color3.fromRGB(8,8,12),TextColor3=Color3.new(1,1,1),Font=Enum.Font.Code,TextSize=16,ZIndex=203})
 label(popup,"Live preview",UDim2.fromOffset(238,278),UDim2.fromOffset(100,30))
 local h,s,v=0,0,1;local apply,drag,activeId
-local choicePopup=M("ScrollingFrame",D.Gui,{Name="ChoicePopup",Visible=false,BackgroundColor3=Color3.fromRGB(30,30,35),BorderColor3=Color3.fromRGB(181,222,229),ScrollBarThickness=4,CanvasSize=UDim2.new(),ZIndex=210})
+local choicePopup=M("ScrollingFrame",D.Gui,{Name="ChoicePopup",Visible=false,BackgroundColor3=Color3.fromRGB(28,28,30),BorderColor3=Color3.fromRGB(173,213,223),ScrollBarThickness=4,CanvasSize=UDim2.new(),ZIndex=210})
 local choiceRows={}
 local function parse(value)
     if typeof(value)=="Color3"then return value end
@@ -57,9 +57,9 @@ C(hex.FocusLost,function()local color=parse(hex.Text);if color then h,s,v=color:
 function U.Color(page,groupName,name,initial,fn,column,id)
     id=id or page.."/"..groupName.."/"..name
     local p,g=D.Group(page,groupName,column);local y=g.Y;local current="#FFFFFF"
-    D.Text(g.Frame,name,UDim2.fromOffset(10,y),UDim2.new(1,-164,0,26))
-    local swatch=D.Button(g.Frame,"",UDim2.new(1,-146,0,y),UDim2.fromOffset(28,26))
-    local input=M("TextBox",g.Frame,{Text=initial,Position=UDim2.new(1,-108,0,y),Size=UDim2.fromOffset(98,26),ClearTextOnFocus=false,BackgroundColor3=Color3.fromRGB(9,8,13),TextColor3=Color3.new(1,1,1),Font=Enum.Font.Code,TextSize=14})
+    D.Text(g.Frame,name,UDim2.fromOffset(10,y),UDim2.new(1,-135,0,20))
+    local swatch=D.Button(g.Frame,"",UDim2.new(1,-120,0,y+3),UDim2.fromOffset(24,14))
+    local input=M("TextBox",g.Frame,{Text=initial,Position=UDim2.new(1,-87,0,y),Size=UDim2.fromOffset(77,19),ClearTextOnFocus=false,BackgroundColor3=Color3.fromRGB(20,20,22),TextColor3=Color3.new(1,1,1),Font=Enum.Font.Code,TextSize=13})
     local function set(value)local color=parse(value)
         if color then current="#"..color:ToHex():upper();swatch.BackgroundColor3=color;fn(color)end
         input.Text=current
@@ -70,12 +70,12 @@ function U.Color(page,groupName,name,initial,fn,column,id)
         U.ClosePopups();activeId=id;apply=set;h,s,v=parse(current):ToHSV();title.Text=name;popup.Visible=true;U.PaletteActive=true;redraw(false)
     end)
     U.Controls[id]={Set=set,Get=function()return current end,Box=input,Swatch=swatch}
-    D.Grow(p,g,36);set(initial);return set
+    D.Grow(p,g,25);set(initial);return set
 end
 function U.Choice(page,groupName,name,options,initial,fn,column,id)
     id=id or page.."/"..groupName.."/"..name
     local p,g=D.Group(page,groupName,column);local current=initial
-    local b=D.Button(g.Frame,name..": "..initial,UDim2.fromOffset(10,g.Y),UDim2.new(1,-20,0,28))
+    local b=D.Button(g.Frame,name..": "..initial,UDim2.fromOffset(10,g.Y),UDim2.new(1,-20,0,21))
     local function set(value)if type(value)=="string"and table.find(options,value)then current=value;b.Text=name..": "..current;fn(current)end end
     C(b.Activated,function()
         U.ClosePopups();local inset=G:GetGuiInset();local pos=b.AbsolutePosition-inset;local viewport=workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1920,1080)
@@ -94,6 +94,6 @@ function U.Choice(page,groupName,name,options,initial,fn,column,id)
     C(choicePopup.ChildAdded,function(row)if row:IsA("TextButton")and not row:GetAttribute("Connected")then
         row:SetAttribute("Connected",true);C(row.Activated,function()if U.ChoiceApply then U.ChoiceApply(row:GetAttribute("ChoiceValue"))end;U.ClosePopups()end)
     end end)
-    U.Controls[id]={Set=set,Get=function()return current end,Button=b};D.Grow(p,g,36);set(initial);return set
+    U.Controls[id]={Set=set,Get=function()return current end,Button=b};D.Grow(p,g,25);set(initial);return set
 end
 end

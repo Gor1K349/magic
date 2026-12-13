@@ -447,7 +447,8 @@ function F.VisualFocus(cam,meters)
     local hit=workspace:Raycast(cam.CFrame.Position,cam.CFrame.LookVector*math.min(15000,meters*D.Units()),focusParams)
     if hit then return F.ModelFromHit(hit.Instance)end
 end
-function F.Render(dt)
+local lastVisual,visualSeen,visualTime
+function F.Render(dt,selected,highlight,followingLine)
     local cam=workspace.CurrentCamera;if not cam then release();return end
     local held=F.Aim and activated("AimHold")
     if not held then mouseRemainder=Vector2.zero end
@@ -459,13 +460,31 @@ function F.Render(dt)
     if selectionElapsed>=.075 then
         selectionElapsed=0
         cachedTarget=(F.Aim or F.TriggerMode=="Aim"and F.Trigger or F.LeadPoint)and (validateAimTarget(cam,cachedTarget,shared)or choose(cam,shared,true))or nil
-        cachedNearby=(F.Info or F.Visibility)and choose(cam,F.InfoFOV,false)or nil
-        cachedVisibility=F.Visibility and choose(cam,cam.ViewportSize.Magnitude,false,D.VisibilityRange and D.VisibilityRange()or F.Range)or nil
+        cachedNearby=not followingLine and (F.Info or F.Visibility)and choose(cam,F.InfoFOV,false)or nil
+        cachedVisibility=not followingLine and F.Visibility and choose(cam,cam.ViewportSize.Magnitude,false,D.VisibilityRange and D.VisibilityRange()or F.Range)or nil
         cachedTrigger=F.Trigger and F.TriggerMode=="FOV"and activated("TriggerHold")and bodyInFOV(cam,F.TriggerFOV)or nil
     end
     local target=validateAimTarget(cam,cachedTarget,shared);local nearby=cachedNearby
+    if nearby and (not nearby.Model.Parent or not nearby.Part:IsDescendantOf(nearby.Model))then nearby=nil end
+    if followingLine then
+        nearby=selected
+        if selected and (F.Info or F.Visibility)then
+            local now=os.clock()
+            if not visualTime or lastVisual~=selected.Model or now-visualTime>=.075 then
+                visualSeen=visible(selected.Model,selected.Part.Position,cam.CFrame.Position)
+                lastVisual=selected.Model;visualTime=now
+            end
+            selected.Visible=visualSeen
+        else lastVisual=nil end
+    else lastVisual=nil end
+    U.HoverModel=nil
+    if highlight then
+        if followingLine or F.Info then U.HoverModel=nearby and nearby.Model
+        else U.HoverModel=F.VisualFocus(cam,D.VisibilityRange())end
+    end
     if not target then cachedTarget=nil end
     local visibilityTarget=cachedVisibility
+    if followingLine or (F.Info and nearby)then visibilityTarget=nearby end
     if visibilityTarget and (not visibilityTarget.Model.Parent or not visibilityTarget.Part.Parent)then visibilityTarget=nil end
     visibleText.Visible=F.Visibility
     visibleText.Text=not visibilityTarget and "NO TARGET"or visibilityTarget.Visible and "VISIBLE"or "NOT VISIBLE"

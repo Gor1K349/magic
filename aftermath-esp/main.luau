@@ -45,7 +45,7 @@ local function cleanup()
 end
 connect(stop.Event,cleanup);connect(gui.Destroying,cleanup)
 --[[ZERO_UI]]
-U=makeUI({Gui=gui,Make=make,Connect=connect,Unload=cleanup})
+U=makeUI({Gui=gui,Make=make,Connect=connect,Unload=cleanup,Version=CONFIG.Version})
 U.Toggle("Visuals","Models","Body ESP",false,function(v)state.Enabled=v end,1,"BodyESP")
 U.Toggle("Visuals","Models","Distance labels",true,function(v)state.Labels=v end,1,"Distances")
 U.Number("Visuals","Models","Radius (m)",5000,5,5000,1,function(n)state.Range=n end,1,"Radius")
@@ -66,7 +66,6 @@ local function snapshot()
 end
 local function apply(data)
     if type(data)~="table"then error("Invalid settings")end
-    if type(data.Units)=="number"and data.Units==data.Units then CONFIG.StudsPerMeter=math.clamp(data.Units,1,20)end
     if type(data.State)=="table"then
         if type(data.State.Enabled)=="boolean"then state.Enabled=data.State.Enabled end
         if type(data.State.Labels)=="boolean"then state.Labels=data.State.Labels end
@@ -79,6 +78,7 @@ local function apply(data)
         V.Import({Weapon={Enabled=legacy.WeaponChams==true,Transparency=legacy.WeaponAlpha,Material=legacy.WeaponMaterial and "Neon"or "SmoothPlastic",Color=values.WeaponTint or "#50DCF5"}})
     end
     U.Import(data.UI)
+    if type(data.Units)=="number"then U.Controls["extra:Units:Studs per meter"].Set(data.Units)end
     U.Controls.BodyESP.Set(state.Enabled);U.Controls.Distances.Set(state.Labels);U.Controls.Radius.Set(state.Range)
     U.Controls.Color.Button.Text="Color: "..palette[state.Color].Name
 end
@@ -93,30 +93,41 @@ end
 local pointer=make("Frame",gui,{Name="Pointer",Visible=false,Size=UDim2.fromOffset(16,16),BackgroundTransparency=1,ZIndex=1000})
 make("Frame",pointer,{Size=UDim2.fromOffset(16,2),Position=UDim2.fromOffset(0,7),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=1,ZIndex=1000})
 make("Frame",pointer,{Size=UDim2.fromOffset(2,16),Position=UDim2.fromOffset(7,0),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=1,ZIndex=1000})
-local function root(c)
-    if not c:IsA("Model")or c.Parent~=workspace then return end
+local function root(c,character)
+    if not c:IsA("Model")or (not character and c.Parent~=workspace)then return end
     local r=c:FindFirstChild("HumanoidRootPart");local h=c:FindFirstChild("Head")
-    if c:FindFirstChildOfClass("AnimationController")and r and r:IsA("BasePart")and h and h:IsA("BasePart")then return r end
+    if (character or c:FindFirstChildOfClass("AnimationController"))and r and r:IsA("BasePart")and h and h:IsA("BasePart")then return r end
 end
 local function update()
     F.RefreshIdentity()
     local cam=workspace.CurrentCamera;local wanted={}
     if state.Enabled and cam then
-        for _,c in ipairs(workspace:GetChildren())do local r=root(c);if r and not F.IsSelf(c)then
+        local function visit(c,character)
+            if wanted[c]or F.IsSelf(c)then return end
+            local r=root(c,character);if not r then return end
             local distance=(r.Position-cam.CFrame.Position).Magnitude/CONFIG.StudsPerMeter
             if distance<=state.Range then
                 wanted[c]=true;local mark=marks[c]
-                if not mark then mark={};marks[c]=mark
+                if not mark then mark={}
                     mark.Highlight=make("Highlight",c,{Name="ZeroAftermathESPHighlight",Adornee=c,DepthMode=Enum.HighlightDepthMode.AlwaysOnTop,OutlineTransparency=0})
                     mark.Billboard=make("BillboardGui",gui,{Name="PlayerLabel",Adornee=r,AlwaysOnTop=true,Size=UDim2.fromOffset(260,50),MaxDistance=0})
                     mark.Label=make("TextLabel",mark.Billboard,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Font=Enum.Font.Arial,TextSize=14,TextStrokeTransparency=1,TextWrapped=true})
                 end
+                marks[c]=mark;mark.Distance=distance
                 mark.Billboard.Adornee=r;mark.Billboard.Enabled=state.Labels
-                mark.Highlight.FillColor=playerTint or palette[state.Color].Color;mark.Highlight.OutlineColor=mark.Highlight.FillColor
+                mark.Highlight.FillColor=c==U.HoverModel and E.Gold or playerTint or palette[state.Color].Color;mark.Highlight.OutlineColor=mark.Highlight.FillColor
                 mark.Highlight.FillTransparency=E.Fill and .7 or 1
-                mark.Label.Text=F.VisualLabel(c,E.Label(c,distance));mark.Label.TextColor3=mark.Highlight.FillColor;E.Decorate(mark);mark.Distance=distance
+                local base=E.Label(c,distance)
+                local ok,label=pcall(F.VisualLabel,c,base)
+                mark.Label.Text=ok and label or base
+                mark.Label.TextColor3=mark.Highlight.FillColor;E.Decorate(mark)
             end
-        end end
+        end
+        for _,c in ipairs(workspace:GetChildren())do visit(c,false)end
+        for _,player in ipairs(P:GetPlayers())do
+            local c=player.Character
+            if player~=me and c and c:IsDescendantOf(workspace)then visit(c,true)end
+        end
     end
     for c in pairs(marks)do if not wanted[c]then remove(c)end end
     E.Update();F.Update(.15)
@@ -183,8 +194,10 @@ Run:BindToRenderStep(renderName,Enum.RenderPriority.Last.Value+3,function(dt)
         E.CircleForce=F.Aim or F.Trigger or F.LeadPoint
         E.SceneRender()
         U.HoverColor=E.Gold
-        U.HoverModel=E.Hover and (next(marks) or F.Skeleton) and F.VisualFocus(workspace.CurrentCamera,state.Range) or nil
-        F.Render(dt);E.Render(marks);V.Update(dt);X.Update(dt)
+        local selected=E.SelectTracer(workspace.CurrentCamera,marks)
+        local hasMarks=next(marks)~=nil
+        F.Render(dt,selected,E.Hover and (hasMarks or F.Skeleton),E.Tracers and hasMarks)
+        E.Render(marks,selected);V.Update(dt);X.Update(dt)
     end)
     if not ok and tostring(err)~=lastError then lastError=tostring(err);warn("[zero render] "..lastError)end
 end)

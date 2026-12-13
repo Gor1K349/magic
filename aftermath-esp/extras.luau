@@ -108,24 +108,34 @@ M("UICorner",circle,{CornerRadius=UDim.new(1,0)})
 local circleStroke=M("UIStroke",circle,{Thickness=1.5,Color=Color3.new(1,1,1)})
 local circleOn,circleRadius=false,100
 function E.CircleRadius()return circleRadius end
-function E.Render(marks)
+function E.SelectTracer(cam,marks)
+    if not E.Tracers or not cam then E.LastTracer=nil;return nil end
+    local center=cam.ViewportSize*.5
+    local best,bestScore
+    for model,mark in pairs(marks)do
+        local head=model.Parent and model:FindFirstChild("Head")
+        if head and head:IsA("BasePart")then
+            local p,on=cam:WorldToViewportPoint(head.Position)
+            if on and p.Z>0 then
+                local point=Vector2.new(p.X,p.Y)
+                local score=E.TracerMode=="Nearest"and mark.Distance or (point-center).Magnitude
+                if not bestScore or score<bestScore or (score==bestScore and model==E.LastTracer)then
+                    bestScore=score
+                    best={Model=model,Part=head,Point=point,Distance=mark.Distance}
+                end
+            end
+        end
+    end
+    E.LastTracer=best and best.Model
+    return best
+end
+function E.Render(marks,selected)
     local cam=workspace.CurrentCamera;if not cam then return end
     local inset=GuiService:GetGuiInset();overlay.Position=UDim2.fromOffset(-inset.X,-inset.Y)
     circle.Visible=circleOn or E.CircleForce==true;circle.Position=UDim2.fromOffset(cam.ViewportSize.X/2,cam.ViewportSize.Y/2)
     circle.Size=UDim2.fromOffset(circleRadius*2,circleRadius*2);circleStroke.Color=E.FOVColor or D.Color()
     local origin=cam.ViewportSize*.5
-    local endpoint,bestScore
-    if E.Tracers then for model,mark in pairs(marks)do
-        local head=model:FindFirstChild("Head")
-        if head and head:IsA("BasePart")then
-            local p,on=cam:WorldToViewportPoint(head.Position)
-            if on and p.Z>0 then
-                local point=Vector2.new(p.X,p.Y)
-                local score=E.TracerMode=="Nearest"and (mark.Distance or math.huge)or (point-origin).Magnitude
-                if not bestScore or score<bestScore then endpoint=point;bestScore=score end
-            end
-        end
-    end end
+    local endpoint=selected and selected.Point
     local line=tracerFrames[1]
     if not line then line=M("Frame",overlay,{Name="PlayerTracer",BorderSizePixel=0,AnchorPoint=Vector2.new(.5,.5),Visible=false});tracerFrames[1]=line end
     line.Visible=endpoint~=nil
@@ -147,7 +157,7 @@ function E.Render(marks)
             end
             for i=1,8 do M("Frame",holder,{Name=tostring(i),BorderSizePixel=1,BorderColor3=Color3.new(0,0,0)})end
         end
-        holder.Visible=E.BoxStyle~=0;mark.Label.Visible=not holder.Visible
+        holder.Visible=E.BoxStyle~=0 and model.Parent~=nil;mark.Label.Visible=true
         if holder.Visible then
             local cf,size=model:GetBoundingBox();local x0,y0,x1,y1=math.huge,math.huge,-math.huge,-math.huge
             local valid=true
@@ -157,7 +167,7 @@ function E.Render(marks)
                 x0=math.min(x0,p.X);y0=math.min(y0,p.Y);x1=math.max(x1,p.X);y1=math.max(y1,p.Y)
             end end end
             valid=valid and x1>=0 and y1>=0 and x0<=cam.ViewportSize.X and y0<=cam.ViewportSize.Y
-            holder.Visible=valid
+            holder.Visible=valid;mark.Label.Visible=not valid
             if valid then
                 local w,h=x1-x0,y1-y0;local len=E.BoxStyle==1 and 1 or .25
                 local top,bottom=holder.Above,holder.Below
@@ -171,7 +181,9 @@ function E.Render(marks)
                     top.TextSize=E.TextSize;bottom.TextSize=E.TextSize
                     top.AnchorPoint=Vector2.new(.5,1);bottom.AnchorPoint=Vector2.new(.5,0)
                     top.Size=UDim2.fromOffset(380,E.TextSize*2+6);bottom.Size=UDim2.fromOffset(380,E.TextSize+4)
-                    top.Position=UDim2.fromOffset(x,y0-2+y);bottom.Position=UDim2.fromOffset(x,y1+2+y)
+                    local height=cam.ViewportSize.Y
+                    top.Position=UDim2.fromOffset(x,math.max(E.TextSize*2+6,y0-2+y))
+                    bottom.Position=UDim2.fromOffset(x,math.min(height-E.TextSize-4,y1+2+y))
                 end
                 local t=math.min(E.Thickness,w,h)
                 local dx,dy=math.max(t,w*len),math.max(t,h*len)
@@ -308,7 +320,7 @@ function E.Inspect()
     return {DistanceUnit="m",StudsPerMeter=D.Units(),TextSize=E.TextSize,BoxStyle=E.BoxStyle,Fill=E.Fill,HP=E.HP,Loot=lootOn,LootCount=count,Clock=Lighting.ClockTime,TimeLock=modes.Time,Fullbright=modes.Bright,NoFog=modes.NoFog,LightingOriginal=originals}
 end
 function E.Action(action,value)
-    if action=="Units"then local n=tonumber(value);if n and n==n and math.abs(n)<math.huge then D.SetUnits(math.clamp(n,1,20))end
+    if action=="Units"then local n=tonumber(value);if n and n==n and math.abs(n)<math.huge then D.UI.Controls["extra:Units:Studs per meter"].Set(n)end
     elseif action=="TextSize"then E.TextSize=math.clamp(tonumber(value)or 14,10,30)
     elseif action=="BoxStyle"then E.BoxStyle=math.clamp(math.floor(tonumber(value)or 0),0,2)
     elseif action=="Fill"then E.Fill=value==true
@@ -322,10 +334,10 @@ function E.Action(action,value)
     return true
 end
 page,groupName,column="Config","Units",1
-numberRow("Studs per meter",D.Units(),1,20,function(n)D.SetUnits(n)end)
+D.UI.Number(page,groupName,"Studs per meter",D.Units(),1,20,.01,D.SetUnits,column,"extra:Units:Studs per meter")
 page,groupName,column="Visuals","Character appearance",1
  D.UI.Toggle("Visuals","Tracers","Lines from crosshair",false,function(v)E.Tracers=v end,2,"Tracers")
- D.UI.Toggle("Visuals","Tracers","Nearest by distance (OFF = crosshair)",false,function(v)E.TracerMode=v and "Nearest"or "Crosshair"end,2,"TracerNearest")
+ D.UI.Toggle("Visuals","Tracers","Nearest by distance",false,function(v)E.TracerMode=v and "Nearest"or "Crosshair"end,2,"TracerNearest")
  D.UI.Color("Visuals","Tracers","Line color #RRGGBB","#B464FF",function(v)E.TracerColor=v end,2,"TracerTint")
 numberRow("Character text size",14,10,30,function(n)E.Action("TextSize",n)end)
 page,groupName,column="Aimbot","Selection FOV",3
@@ -338,7 +350,7 @@ numberRow("Label Y offset (px)",0,-500,500,function(n)E.TextY=n end)
 numberRow("Fill transparency",.7,0,1,function(n)E.FillAlpha=n end)
 numberRow("Outline transparency",0,0,1,function(n)E.OutlineAlpha=n end)
 D.UI.Number(page,groupName,"Frame thickness (px)",2,1,5,1,function(n)E.Thickness=n end,1,"FrameThickness")
-D.UI.Toggle(page,groupName,"Highlight under crosshair",true,function(v)E.Hover=v end,1,"HoverEnabled")
+D.UI.Toggle(page,groupName,"Highlight selected player",true,function(v)E.Hover=v end,1,"HoverEnabled")
 D.UI.Color(page,groupName,"Highlight color","#FFC441",function(c)E.Gold=c end,1,"HoverColor")
 row("Frame: OFF",function(b)E.BoxStyle=(E.BoxStyle+1)%3;b.Text="Frame: "..({"OFF","Box","Corners"})[E.BoxStyle+1]end)
 row("Character fill: ON",function(b)E.Fill=not E.Fill;b.Text="Character fill: "..(E.Fill and "ON"or "OFF")end)
