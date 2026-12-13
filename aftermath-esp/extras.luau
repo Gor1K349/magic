@@ -1,6 +1,6 @@
 -- Local presentation extensions; all data comes from replicated Instances and tags.
 return function(D)
-local E = {TextSize=14, BoxStyle=0, Fill=true, FillAlpha=.7, OutlineAlpha=0, HP=false}
+local E = {TextSize=14, BoxStyle=0, Thickness=2, Hover=true, Gold=Color3.fromRGB(255,196,65), Fill=true, FillAlpha=.7, OutlineAlpha=0, HP=false}
 local M, B, C = D.Make, D.Button, D.Connect
 local Run=game:GetService("RunService")
 local Tags=game:GetService("CollectionService")
@@ -95,10 +95,10 @@ function E.Label(c,distance)
 end
 function E.Decorate(mark)
     mark.Label.TextSize=E.TextSize
-    mark.Label.Font=Enum.Font.Arial;mark.Label.TextStrokeTransparency=1
+    mark.Label.Font=Enum.Font.Code;mark.Label.TextStrokeTransparency=.3
     mark.Billboard.StudsOffsetWorldSpace=Vector3.new(0,3.5,0)
     mark.Label.Position=UDim2.fromOffset(E.TextX or 0,E.TextY or 0)
-    mark.Billboard.Size=UDim2.fromOffset(math.max(240,E.TextSize*18),E.TextSize*3)
+    mark.Billboard.Size=UDim2.fromOffset(math.max(240,E.TextSize*18),E.TextSize*4)
     mark.Highlight.FillTransparency=E.Fill and E.FillAlpha or 1
     mark.Highlight.OutlineTransparency=E.OutlineAlpha
 end
@@ -136,12 +136,18 @@ function E.Render(marks)
     end
     for model,b in pairs(boxes)do if not marks[model]then b:Destroy();boxes[model]=nil end end
     for model in pairs(marks)do
+        local mark=marks[model]
+        local tint=model==D.UI.HoverModel and E.Gold or D.Color()
+        mark.Highlight.FillColor=tint;mark.Highlight.OutlineColor=tint;mark.Label.TextColor3=tint
         local holder=boxes[model]
         if not holder then
             holder=M("Frame",overlay,{BackgroundTransparency=1,Size=UDim2.fromScale(1,1),Name="Bounds"});boxes[model]=holder
+            for _,name in ipairs({"Above","Below"})do
+                M("TextLabel",holder,{Name=name,Font=Enum.Font.Code,BackgroundTransparency=1,TextStrokeTransparency=.3,Text="",Visible=false})
+            end
             for i=1,8 do M("Frame",holder,{Name=tostring(i),BorderSizePixel=1,BorderColor3=Color3.new(0,0,0)})end
         end
-        holder.Visible=E.BoxStyle~=0
+        holder.Visible=E.BoxStyle~=0;mark.Label.Visible=not holder.Visible
         if holder.Visible then
             local cf,size=model:GetBoundingBox();local x0,y0,x1,y1=math.huge,math.huge,-math.huge,-math.huge
             local valid=true
@@ -154,9 +160,24 @@ function E.Render(marks)
             holder.Visible=valid
             if valid then
                 local w,h=x1-x0,y1-y0;local len=E.BoxStyle==1 and 1 or .25
-                local seg={{x0,y0,w*len,2},{x1-w*len,y0,w*len,2},{x0,y1-2,w*len,2},{x1-w*len,y1-2,w*len,2},
-                    {x0,y0,2,h*len},{x1-2,y0,2,h*len},{x0,y1-h*len,2,h*len},{x1-2,y1-h*len,2,h*len}}
-                for i,a in ipairs(seg)do local f=holder[tostring(i)];f.Position=UDim2.fromOffset(a[1],a[2]);f.Size=UDim2.fromOffset(a[3],a[4]);f.BackgroundColor3=D.Color() end
+                local top,bottom=holder.Above,holder.Below
+                top.Visible=mark.Billboard.Enabled;bottom.Visible=top.Visible
+                if top.Visible then
+                    local x=(x0+x1)*.5+(E.TextX or 0)
+                    local y=E.TextY or 0
+                    local upper,lower=mark.Label.Text:match("^(.*)\n([^\n]+)$")
+                    top.Text=upper or "";bottom.Text=lower or mark.Label.Text
+                    top.TextColor3=tint;bottom.TextColor3=tint
+                    top.TextSize=E.TextSize;bottom.TextSize=E.TextSize
+                    top.AnchorPoint=Vector2.new(.5,1);bottom.AnchorPoint=Vector2.new(.5,0)
+                    top.Size=UDim2.fromOffset(380,E.TextSize*2+6);bottom.Size=UDim2.fromOffset(380,E.TextSize+4)
+                    top.Position=UDim2.fromOffset(x,y0-2+y);bottom.Position=UDim2.fromOffset(x,y1+2+y)
+                end
+                local t=math.min(E.Thickness,w,h)
+                local dx,dy=math.max(t,w*len),math.max(t,h*len)
+                local seg={{x0,y0,dx,t},{x1-dx,y0,dx,t},{x0,y1-t,dx,t},{x1-dx,y1-t,dx,t},
+                    {x0,y0,t,dy},{x1-t,y0,t,dy},{x0,y1-dy,t,dy},{x1-t,y1-dy,t,dy}}
+                for i,a in ipairs(seg)do local f=holder[tostring(i)];f.Position=UDim2.fromOffset(a[1],a[2]);f.Size=UDim2.fromOffset(a[3],a[4]);f.BackgroundColor3=tint end
             end
         end
     end
@@ -316,6 +337,9 @@ numberRow("Label X offset (px)",0,-500,500,function(n)E.TextX=n end)
 numberRow("Label Y offset (px)",0,-500,500,function(n)E.TextY=n end)
 numberRow("Fill transparency",.7,0,1,function(n)E.FillAlpha=n end)
 numberRow("Outline transparency",0,0,1,function(n)E.OutlineAlpha=n end)
+D.UI.Number(page,groupName,"Frame thickness (px)",2,1,5,1,function(n)E.Thickness=n end,1,"FrameThickness")
+D.UI.Toggle(page,groupName,"Highlight under crosshair",true,function(v)E.Hover=v end,1,"HoverEnabled")
+D.UI.Color(page,groupName,"Highlight color","#FFC441",function(c)E.Gold=c end,1,"HoverColor")
 row("Frame: OFF",function(b)E.BoxStyle=(E.BoxStyle+1)%3;b.Text="Frame: "..({"OFF","Box","Corners"})[E.BoxStyle+1]end)
 row("Character fill: ON",function(b)E.Fill=not E.Fill;b.Text="Character fill: "..(E.Fill and "ON"or "OFF")end)
 row("HP if available: OFF",function(b)E.HP=not E.HP;b.Text="HP if available: "..(E.HP and "ON"or "OFF")end)

@@ -3,22 +3,35 @@ return function(D)
 local M,C=D.Make,D.Connect
 local I=game:GetService("UserInputService")
 local G=game:GetService("GuiService")
-local U={Open=true,Minimized=false,Cursor=true,Focused=true,Bindings={},HoldIds={},Controls={},Pages={},Active="Aimbot",Capture=nil,UserScale=1,WindowWidth=1024,WindowHeight=650}
+local U={Open=true,Minimized=false,Cursor=true,Focused=true,Bindings={},HoldIds={},Controls={},Pages={},Active="Visuals",Capture=nil,UserScale=1,WindowWidth=1024,WindowHeight=650}
 function U.MenuActive()return U.Open and not U.Minimized end
-local accent=Color3.fromRGB(161,65,242)
+local accent=Color3.fromRGB(181,222,229)
 local accentFills={}
+U.Accent=accent
+local strip=M("Frame",D.Gui,{Name="Summary",AnchorPoint=Vector2.new(.5,0),Position=UDim2.new(.5,0,0,6),Size=UDim2.fromOffset(466,28),BackgroundColor3=Color3.fromRGB(26,26,31),BorderColor3=accent,Visible=false,ZIndex=18})
+M("UICorner",strip,{CornerRadius=UDim.new(0,5)})
+local edge=M("UIStroke",strip,{Color=accent,Thickness=1})
+local summary=M("TextLabel",strip,{Text="",Font=Enum.Font.Code,TextSize=14,TextColor3=Color3.fromRGB(235,235,240),Size=UDim2.fromScale(1,1),BackgroundTransparency=1})
+local started,frames,elapsed=os.clock(),0,0
+C(game:GetService("RunService").RenderStepped,function(dt)
+    frames=frames+1;elapsed=elapsed+dt
+    if elapsed<.5 then return end
+    local seconds=math.floor(os.clock()-started)
+    summary.Text=string.format("Zero  |  Aftermath  |  v0.5.0  |  %d fps  |  %dm %02ds",math.floor(frames/elapsed+.5),math.floor(seconds/60),seconds%60)
+    elapsed=0;frames=0
+end)
 local function text(parent,value,pos,size)
     return M("TextLabel",parent,{Text=value,Position=pos,Size=size,BackgroundTransparency=1,TextSize=14,
         Font=Enum.Font.Code,TextColor3=Color3.fromRGB(233,232,238),TextXAlignment=Enum.TextXAlignment.Left})
 end
 local function button(parent,value,pos,size)
-    return M("TextButton",parent,{Text=value,Position=pos,Size=size,BackgroundColor3=Color3.fromRGB(23,22,30),
-        BorderSizePixel=1,BorderColor3=Color3.fromRGB(108,103,122),TextSize=14,Font=Enum.Font.Code,TextColor3=Color3.new(1,1,1)})
+    return M("TextButton",parent,{Text=value,Position=pos,Size=size,BackgroundColor3=Color3.fromRGB(26,26,31),
+        BorderSizePixel=1,BorderColor3=Color3.fromRGB(52,52,59),TextSize=14,Font=Enum.Font.Code,TextColor3=Color3.new(1,1,1)})
 end
 U.Panel=M("Frame",D.Gui,{Name="Menu",Size=UDim2.fromOffset(1024,650),Position=UDim2.fromOffset(24,48),
-    BackgroundColor3=Color3.fromRGB(10,9,15),BorderSizePixel=2,BorderColor3=accent,Active=true,ZIndex=20})
+    BackgroundColor3=Color3.fromRGB(29,29,34),BorderSizePixel=2,BorderColor3=accent,Active=true,ZIndex=20})
 local scale=M("UIScale",U.Panel,{Scale=1})
-local title=text(U.Panel,"ZERO / AFTERMATH   |   0.5.0",UDim2.fromOffset(16,0),UDim2.new(1,-140,0,42));title.Active=true
+local title=text(U.Panel,"Aftermath  |  Zero  0.5.0  |  Visuals edition",UDim2.fromOffset(16,0),UDim2.new(1,-140,0,42));title.Active=true
 local close=button(U.Panel,"X",UDim2.new(1,-46,0,8),UDim2.fromOffset(32,26))
 local mini=button(U.Panel,"_",UDim2.new(1,-86,0,8),UDim2.fromOffset(32,26))
 C(close.Activated,D.Unload)
@@ -30,9 +43,9 @@ for index,name in ipairs(names)do
     local page=M("ScrollingFrame",U.Panel,{Name=name,Position=UDim2.fromOffset(12,92),Size=UDim2.new(1,-24,1,-136),
         BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=4,CanvasSize=UDim2.fromOffset(0,514),Visible=name==U.Active})
     U.Pages[name]={Frame=page,Groups={},Height={0,0,0}}
-    C(b.Activated,function()U.Active=key;for n,p in pairs(U.Pages)do p.Frame.Visible=n==key;tabButtons[n].BackgroundColor3=n==key and accent or Color3.fromRGB(23,22,30)end end)
+    C(b.Activated,function()U.Active=key;for n,p in pairs(U.Pages)do p.Frame.Visible=n==key;tabButtons[n].BackgroundColor3=n==key and Color3.fromRGB(52,59,64) or Color3.fromRGB(26,26,31)end end)
 end
-tabButtons[U.Active].BackgroundColor3=accent
+tabButtons[U.Active].BackgroundColor3=Color3.fromRGB(52,59,64)
 U.Footer=text(U.Panel,"RightShift: menu  |  Hold RMB: camera  |  Bind buttons: click, then press a key; Esc clears",UDim2.new(0,12,1,-38),UDim2.new(1,-24,0,28))
 U.UserScale=math.clamp(math.min(1,(D.Gui.AbsoluteSize.X-32)/1024,(D.Gui.AbsoluteSize.Y-60)/650),.45,1.5)
 local function fit()
@@ -46,34 +59,35 @@ local function group(page,name,column)
     if not p.Groups[key]then
         local y=p.Height[column]
         local f=M("Frame",p.Frame,{Position=UDim2.new((column-1)/3,0,0,y),Size=UDim2.new(1/3,-8,0,42),
-            BackgroundColor3=Color3.fromRGB(15,14,22),BorderSizePixel=1,BorderColor3=Color3.fromRGB(100,95,115)})
-        text(f,name,UDim2.fromOffset(10,4),UDim2.new(1,-20,0,26))
-        p.Groups[key]={Frame=f,Y=36,Column=column,Top=y,Order=#p.Groups+1}
+            BackgroundColor3=Color3.fromRGB(32,32,37),BorderSizePixel=1,BorderColor3=Color3.fromRGB(14,14,18)})
+        table.insert(accentFills,M("Frame",f,{Size=UDim2.new(1,0,0,2),BackgroundColor3=accent,BorderSizePixel=0}))
+        text(f,name,UDim2.fromOffset(8,2),UDim2.new(1,-16,0,20))
+        p.Groups[key]={Frame=f,Y=25,Column=column,Top=y,Order=#p.Groups+1}
     end
     return p,p.Groups[key]
 end
 local function grow(p,g,height)
     g.Y=g.Y+height;g.Frame.Size=UDim2.new(1/3,-8,0,g.Y+8)
-    p.Height[g.Column]=g.Top+g.Y+20
+    p.Height[g.Column]=g.Top+g.Y+14
     p.Frame.CanvasSize=UDim2.fromOffset(0,math.max(514,unpack(p.Height)))
 end
 -- Repack entire groups at narrow widths instead of clipping three fixed columns.
 function U.Reflow()
-    local columns=U.WindowWidth<620 and 1 or U.WindowWidth<1050 and 2 or 3
+    local columns=U.WindowWidth<620 and 1 or U.WindowWidth<950 and 2 or 3
     local tabColumns=U.WindowWidth<750 and 4 or 7;local tabRows=math.ceil(#names/tabColumns)
     for index,name in ipairs(names)do local b=tabButtons[name]
-        b.Position=UDim2.new((index-1)%tabColumns/tabColumns,12,0,48+math.floor((index-1)/tabColumns)*36)
-        b.Size=UDim2.new(1/tabColumns,-18,0,32)
+        b.Position=UDim2.new((index-1)%tabColumns/tabColumns,12,0,40+math.floor((index-1)/tabColumns)*28)
+        b.Size=UDim2.new(1/tabColumns,-14,0,24)
     end
     for _,p in pairs(U.Pages)do
-        local top=48+tabRows*36+8;p.Frame.Position=UDim2.fromOffset(12,top);p.Frame.Size=UDim2.new(1,-24,1,-top-44)
+        local top=40+tabRows*28+6;p.Frame.Position=UDim2.fromOffset(12,top);p.Frame.Size=UDim2.new(1,-24,1,-top-44)
         local ordered={};for key,g in pairs(p.Groups)do table.insert(ordered,{Key=key,G=g})end
         table.sort(ordered,function(a,b)if a.G.Column==b.G.Column then return a.G.Top<b.G.Top end;return a.G.Column<b.G.Column end)
         local heights={0,0,0}
         for _,entry in ipairs(ordered)do local g=entry.G;local col=math.min(g.Column,columns)
             if columns==2 and g.Column==3 then col=heights[1]<=heights[2]and 1 or 2 end
             g.Frame.Position=UDim2.new((col-1)/columns,0,0,heights[col]);g.Frame.Size=UDim2.new(1/columns,-8,0,g.Y+8)
-            heights[col]=heights[col]+g.Y+20
+            heights[col]=heights[col]+g.Y+14
         end
         p.Frame.CanvasSize=UDim2.fromOffset(0,math.max(0,unpack(heights)))
     end
@@ -92,27 +106,30 @@ function U.Held(id)
     return I:IsMouseButtonPressed(key)
 end
 local function bindButton(parent,id,y,fn)
-    local b=button(parent,"[none]",UDim2.new(1,-82,0,y),UDim2.fromOffset(72,26))
+    local b=button(parent,"[none]",UDim2.new(1,-82,0,y),UDim2.fromOffset(72,21))
     U.Controls[id]=U.Controls[id]or {};U.Controls[id].Bind=b;U.Controls[id].Invoke=fn
     C(b.Activated,function()U.Capture={Id=id,Button=b,Fn=fn,Armed=false};b.Text="[press]";task.defer(function()if U.Capture then U.Capture.Armed=true end end)end)
 end
 function U.Action(page,groupName,label,fn,column,id)
     id=id or page.."/"..groupName.."/"..label
     local p,g=group(page,groupName,column);local y=g.Y
-    local b=button(g.Frame,label,UDim2.fromOffset(10,y),UDim2.new(1,id and -100 or -20,0,28))
+    local b=button(g.Frame,label,UDim2.fromOffset(10,y),UDim2.new(1,id and -100 or -20,0,22))
     C(b.Activated,function()fn(b)end)
     if id then bindButton(g.Frame,id,y,function()fn(b)end)end
     U.Controls[id]=U.Controls[id]or {};U.Controls[id].Button=b
-    grow(p,g,36);return b
+    grow(p,g,26);return b
 end
 function U.Toggle(page,groupName,label,initial,fn,column,id)
     id=id or page.."/"..groupName.."/"..label
     local value=initial==true;local b
     local function set(v)
         value=v==true;local actual=fn(value);if type(actual)=="boolean"then value=actual end
-        b.Text=(value and "[x] "or "[ ] ")..label
+        b.Mark.BackgroundTransparency=value and 0 or 1
     end
-    b=U.Action(page,groupName,(value and "[x] "or "[ ] ")..label,function()set(not value)end,column,id)
+    b=U.Action(page,groupName,"   "..label,function()set(not value)end,column,id)
+    b.TextXAlignment=Enum.TextXAlignment.Left;b.BackgroundTransparency=1;b.BorderSizePixel=0
+    local well=M("Frame",b,{Position=UDim2.fromOffset(1,5),Size=UDim2.fromOffset(12,12),BackgroundColor3=Color3.fromRGB(19,19,23),BorderColor3=Color3.fromRGB(56,56,63)})
+    table.insert(accentFills,M("Frame",b,{Name="Mark",Position=UDim2.fromOffset(2,6),Size=UDim2.fromOffset(10,10),BackgroundColor3=accent,BackgroundTransparency=value and 0 or 1,BorderSizePixel=0,ZIndex=2}))
     if id then U.Controls[id].Set=set;U.Controls[id].Get=function()return value end end
     return {Set=set,Get=function()return value end,Button=b}
 end
@@ -121,9 +138,9 @@ function U.Number(page,groupName,label,initial,lo,hi,step,fn,column,id)
     id=id or page.."/"..groupName.."/"..label
     local p,g=group(page,groupName,column);local y=g.Y;local value=initial;step=step or 1
     text(g.Frame,label,UDim2.fromOffset(10,y),UDim2.new(1,-122,0,24))
-    local input=M("TextBox",g.Frame,{Text=tostring(value),Position=UDim2.new(1,-100,0,y),Size=UDim2.fromOffset(90,24),ClearTextOnFocus=false,
-        BackgroundColor3=Color3.fromRGB(9,8,13),BorderSizePixel=1,BorderColor3=Color3.fromRGB(95,90,109),Font=Enum.Font.Code,TextSize=14,TextColor3=Color3.new(1,1,1)})
-    local bar=button(g.Frame,"",UDim2.fromOffset(10,y+30),UDim2.new(1,-20,0,8))
+    local input=M("TextBox",g.Frame,{Text=tostring(value),Position=UDim2.new(1,-100,0,y),Size=UDim2.fromOffset(90,19),ClearTextOnFocus=false,
+        BackgroundColor3=Color3.fromRGB(21,21,25),BorderSizePixel=1,BorderColor3=Color3.fromRGB(48,48,54),Font=Enum.Font.Code,TextSize=14,TextColor3=Color3.new(1,1,1)})
+    local bar=button(g.Frame,"",UDim2.fromOffset(10,y+23),UDim2.new(1,-20,0,12))
     local fill=M("Frame",bar,{Size=UDim2.new((value-lo)/(hi-lo),0,1,0),BackgroundColor3=accent,BorderSizePixel=0,Active=false})
     table.insert(accentFills,fill)
     local function set(n)
@@ -137,12 +154,12 @@ function U.Number(page,groupName,label,initial,lo,hi,step,fn,column,id)
     end
     C(bar.InputBegan,function(e)if e.UserInputType==Enum.UserInputType.MouseButton1 then dragging={Update=atMouse};atMouse()end end)
     if id then U.Controls[id]={Set=set,Get=function()return value end,Box=input}end
-    grow(p,g,50);return input
+    grow(p,g,41);return input
 end
 function U.Text(page,groupName,label,fn,column)
     local p,g=group(page,groupName,column);local y=g.Y
-    local t=M("TextBox",g.Frame,{Text="",PlaceholderText=label,Position=UDim2.fromOffset(10,y),Size=UDim2.new(1,-20,0,28),ClearTextOnFocus=false,
-        BackgroundColor3=Color3.fromRGB(9,8,13),TextColor3=Color3.new(1,1,1),Font=Enum.Font.Code,TextSize=14})
+    local t=M("TextBox",g.Frame,{Text="",PlaceholderText=label,Position=UDim2.fromOffset(10,y),Size=UDim2.new(1,-20,0,22),ClearTextOnFocus=false,
+        BackgroundColor3=Color3.fromRGB(21,21,25),TextColor3=Color3.new(1,1,1),Font=Enum.Font.Code,TextSize=14})
     C(t.FocusLost,function()fn(t.Text)end);grow(p,g,36);return t
 end
 function U.Note(page,groupName,value,column)
@@ -150,16 +167,16 @@ function U.Note(page,groupName,value,column)
 end
 --[[ZERO_PICKERS]]
 function U.SetAccent(color)
-    accent=color;U.Accent=color;U.Panel.BorderColor3=color
-    for name,b in pairs(tabButtons)do b.BackgroundColor3=name==U.Active and accent or Color3.fromRGB(23,22,30)end
+    accent=color;U.Accent=color;edge.Color=color;U.Panel.BorderColor3=color
+    for name,b in pairs(tabButtons)do b.BackgroundColor3=name==U.Active and Color3.fromRGB(52,59,64) or Color3.fromRGB(26,26,31)end
     for _,f in ipairs(accentFills)do f.BackgroundColor3=color end
 end
 function U.Multi(page,groupName,provider,selected,column,onChange)
     local p,g=group(page,groupName,column);local y=g.Y
     local input=M("TextBox",g.Frame,{PlaceholderText="Search item names / IDs",Text="",ClearTextOnFocus=false,
-        Position=UDim2.fromOffset(10,y),Size=UDim2.new(1,-20,0,26),Font=Enum.Font.Code,TextSize=13,TextColor3=Color3.new(1,1,1),BackgroundColor3=Color3.fromRGB(9,8,13)})
+        Position=UDim2.fromOffset(10,y),Size=UDim2.new(1,-20,0,26),Font=Enum.Font.Code,TextSize=13,TextColor3=Color3.new(1,1,1),BackgroundColor3=Color3.fromRGB(21,21,25)})
     local list=M("ScrollingFrame",g.Frame,{Position=UDim2.fromOffset(10,y+32),Size=UDim2.new(1,-20,0,180),ScrollBarThickness=3,
-        BackgroundColor3=Color3.fromRGB(9,8,13),BorderSizePixel=1,CanvasSize=UDim2.fromOffset(0,0)})
+        BackgroundColor3=Color3.fromRGB(21,21,25),BorderSizePixel=1,CanvasSize=UDim2.fromOffset(0,0)})
     local pool={}
     local function rebuild()
         local n=0;local query=string.lower(input.Text)
@@ -186,7 +203,7 @@ end
 function U.SetOpen(value)
     if not value and U.ClosePopups then U.ClosePopups()end
     if value==true and U.Minimized and U.SetMinimized then U.SetMinimized(false)end
-    U.Open=value==true;U.Panel.Visible=U.Open;dragging=nil
+    U.Open=value==true;U.Panel.Visible=U.Open;strip.Visible=not U.Open;dragging=nil
     if not U.Open then U.FreeCursor=false;if U.Controls.FreeCursor then U.Controls.FreeCursor.Set(false)end;U.Capture=nil;local box=I:GetFocusedTextBox();if box and box:IsDescendantOf(D.Gui)then box:ReleaseFocus()end end
 end
 local moving,start,origin,resizing,resizeStart,resizeWidth,resizeHeight
@@ -257,6 +274,6 @@ end
 U.Number("Config","Window","Interface scale (%)",math.floor(U.UserScale*100),45,150,1,function(n)U.UserScale=n/100;fit()end,3,"WindowScale")
 U.Number("Config","Window","Width",1024,420,2200,1,function(n)U.WindowWidth=n;fit()end,3,"WindowWidth")
 U.Number("Config","Window","Height",650,300,1600,1,function(n)U.WindowHeight=n;fit()end,3,"WindowHeight")
-U.Color("Config","Theme","Accent #RRGGBB","#A141F2",U.SetAccent,3,"ThemeAccent")
+U.Color("Config","Theme","Accent #RRGGBB","#B5DEE5",U.SetAccent,3,"ThemeAccent")
 return U
 end

@@ -2,10 +2,10 @@
 return function(U,D)
 local M,C=D.Make,D.Connect
 local I=game:GetService("UserInputService");local G=game:GetService("GuiService")
-local popup=M("Frame",D.Gui,{Name="ColorPalette",Size=UDim2.fromOffset(350,322),Position=UDim2.new(.5,-175,.5,-161),BackgroundColor3=Color3.fromRGB(17,15,24),BorderColor3=Color3.fromRGB(160,65,240),Visible=false,ZIndex=200})
+local popup=M("Frame",D.Gui,{Name="ColorPalette",Size=UDim2.fromOffset(350,322),Position=UDim2.new(.5,-175,.5,-161),BackgroundColor3=Color3.fromRGB(30,30,35),BorderColor3=Color3.fromRGB(181,222,229),Visible=false,ZIndex=200})
 local function label(parent,text,pos,size)return M("TextLabel",parent,{Text=text,Position=pos,Size=size,BackgroundTransparency=1,TextColor3=Color3.new(1,1,1),Font=Enum.Font.Code,TextSize=13,ZIndex=202})end
 local title=label(popup,"Color palette",UDim2.fromOffset(10,4),UDim2.fromOffset(285,25))
-local close=M("TextButton",popup,{Text="X",Position=UDim2.fromOffset(315,4),Size=UDim2.fromOffset(28,25),BackgroundColor3=Color3.fromRGB(40,30,50),TextColor3=Color3.new(1,1,1),ZIndex=203})
+local close=M("TextButton",popup,{Text="X",Position=UDim2.fromOffset(315,4),Size=UDim2.fromOffset(28,25),BackgroundColor3=Color3.fromRGB(43,43,49),TextColor3=Color3.new(1,1,1),ZIndex=203})
 local sv=M("Frame",popup,{Position=UDim2.fromOffset(12,38),Size=UDim2.fromOffset(280,224),BackgroundColor3=Color3.new(1,0,0),Active=true,ZIndex=201})
 local white=M("Frame",sv,{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0,ZIndex=202})
 M("UIGradient",white,{Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,0),NumberSequenceKeypoint.new(1,1)})})
@@ -21,7 +21,7 @@ local preview=M("Frame",popup,{Position=UDim2.fromOffset(12,278),Size=UDim2.from
 local hex=M("TextBox",popup,{Position=UDim2.fromOffset(94,278),Size=UDim2.fromOffset(140,30),Text="#FFFFFF",ClearTextOnFocus=false,BackgroundColor3=Color3.fromRGB(8,8,12),TextColor3=Color3.new(1,1,1),Font=Enum.Font.Code,TextSize=16,ZIndex=203})
 label(popup,"Live preview",UDim2.fromOffset(238,278),UDim2.fromOffset(100,30))
 local h,s,v=0,0,1;local apply,drag,activeId
-local choicePopup=M("ScrollingFrame",D.Gui,{Name="ChoicePopup",Visible=false,BackgroundColor3=Color3.fromRGB(17,15,24),BorderColor3=Color3.fromRGB(160,65,240),ScrollBarThickness=4,CanvasSize=UDim2.new(),ZIndex=210})
+local choicePopup=M("ScrollingFrame",D.Gui,{Name="ChoicePopup",Visible=false,BackgroundColor3=Color3.fromRGB(30,30,35),BorderColor3=Color3.fromRGB(181,222,229),ScrollBarThickness=4,CanvasSize=UDim2.new(),ZIndex=210})
 local choiceRows={}
 local function parse(value)
     if typeof(value)=="Color3"then return value end
@@ -83,7 +83,7 @@ function U.Choice(page,groupName,name,options,initial,fn,column,id)
         choicePopup.Position=UDim2.fromOffset(math.clamp(pos.X,0,math.max(0,viewport.X-width)),math.clamp(pos.Y+b.AbsoluteSize.Y+2,0,math.max(0,viewport.Y-height)))
         choicePopup.Size=UDim2.fromOffset(width,height);choicePopup.CanvasSize=UDim2.fromOffset(0,#options*28);choicePopup.CanvasPosition=Vector2.zero
         for index,value in ipairs(options)do local row=choiceRows[index]
-            if not row then row=M("TextButton",choicePopup,{Size=UDim2.new(1,-6,0,26),BackgroundColor3=Color3.fromRGB(30,25,39),TextColor3=Color3.new(1,1,1),Font=Enum.Font.Code,TextSize=13,ZIndex=211});choiceRows[index]=row end
+            if not row then row=M("TextButton",choicePopup,{Size=UDim2.new(1,-6,0,26),BackgroundColor3=Color3.fromRGB(34,34,39),TextColor3=Color3.new(1,1,1),Font=Enum.Font.Code,TextSize=13,ZIndex=211});choiceRows[index]=row end
             row.Text=value;row.Position=UDim2.fromOffset(0,(index-1)*28);row.Visible=true
             row:SetAttribute("ChoiceValue",value)
         end

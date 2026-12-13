@@ -114,7 +114,7 @@ local function update()
                 mark.Billboard.Adornee=r;mark.Billboard.Enabled=state.Labels
                 mark.Highlight.FillColor=playerTint or palette[state.Color].Color;mark.Highlight.OutlineColor=mark.Highlight.FillColor
                 mark.Highlight.FillTransparency=E.Fill and .7 or 1
-                mark.Label.Text=E.Label(c,distance);mark.Label.TextColor3=mark.Highlight.FillColor;E.Decorate(mark);mark.Distance=distance
+                mark.Label.Text=F.VisualLabel(c,E.Label(c,distance));mark.Label.TextColor3=mark.Highlight.FillColor;E.Decorate(mark);mark.Distance=distance
             end
         end end
     end
@@ -181,7 +181,10 @@ Run:BindToRenderStep(renderName,Enum.RenderPriority.Last.Value+3,function(dt)
     else releaseCursor()end
     local ok,err=pcall(function()
         E.CircleForce=F.Aim or F.Trigger or F.LeadPoint
-        E.SceneRender();F.Render(dt);E.Render(marks);V.Update(dt);X.Update(dt)
+        E.SceneRender()
+        U.HoverColor=E.Gold
+        U.HoverModel=E.Hover and (next(marks) or F.Skeleton) and F.VisualFocus(workspace.CurrentCamera,state.Range) or nil
+        F.Render(dt);E.Render(marks);V.Update(dt);X.Update(dt)
     end)
     if not ok and tostring(err)~=lastError then lastError=tostring(err);warn("[zero render] "..lastError)end
 end)

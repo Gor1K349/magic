@@ -22,7 +22,7 @@ end
 local F={Aim=false,Trigger=false,MouseAim=type(mousemoverel)=="function",InputGain=1,LeadPoint=false,Skeleton=false,Info=false,Visibility=true,Cars=false,AutoPrediction=true,Scanner=false,ScannerX=20,ScannerY=300,ScannerRange=500,
     Smooth=8,VelocityResponse=8,PredictionEnabled=true,PredictionMinimum=20,LeadMs=0,BulletSpeed=0,Drop=0,Reaction=120,TriggerDelay=160,
     Range=250,Minimum=0,InfoFOV=180,TextSize=14,TextX=0,TextY=0,TargetPart="Head",TriggerMode="Crosshair",TriggerFOV=35,SyncTolerance=4,
-    InfoX=24,InfoY=120,WeaponChams=false,WeaponAlpha=0,WeaponMaterial=false,WeaponColor=2,CarRange=500}
+    InfoScale=1,InfoX=24,InfoY=120,WeaponChams=false,WeaponAlpha=0,WeaponMaterial=false,WeaponColor=2,CarRange=500}
 local samples,lines,cars,weaponSaved={},{},{},{}
 local stopped=false;local selected,selectedAt,lastShot=nil,0,-math.huge
 local published={Visible=nil,Target=false,Reason="No target"}
@@ -145,7 +145,7 @@ local function updateScanner()
     for i,v in ipairs(rows)do rows[i]=escape(v)end
     scanText.Text=table.concat(rows,"\n");scanText.Position=UDim2.fromOffset(F.ScannerX,F.ScannerY);scanText.Size=UDim2.fromOffset(450,#rows*17+12);scanText.TextSize=F.TextSize
 end
-local card=M("Frame",layer,{BackgroundColor3=Color3.fromRGB(13,11,23),BorderSizePixel=1,BorderColor3=Color3.fromRGB(155,70,230),Size=UDim2.fromOffset(260,126),Visible=false})
+local card=M("Frame",layer,{ZIndex=5,BackgroundColor3=Color3.fromRGB(29,29,34),BorderSizePixel=1,BorderColor3=Color3.fromRGB(155,70,230),Size=UDim2.fromOffset(260,126),Visible=false})
 local cardText=M("TextLabel",card,{Size=UDim2.new(1,-16,1,-12),Position=UDim2.fromOffset(8,6),BackgroundTransparency=1,TextWrapped=true,
     TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top,Font=Enum.Font.Code,TextSize=13,TextColor3=Color3.new(1,1,1)})
 local lead=M("Frame",layer,{Size=UDim2.fromOffset(8,8),AnchorPoint=Vector2.new(.5,.5),BackgroundColor3=Color3.fromRGB(245,210,70),BorderSizePixel=1,Visible=false})
@@ -300,6 +300,7 @@ local function skeletons(cam)
         local segments=lines[c]or {};lines[c]=segments
         for index,pair in ipairs(bonePairs)do
             local f=segments[index];if not f then f=M("Frame",layer,{AnchorPoint=Vector2.new(.5,.5),BorderSizePixel=0,BackgroundColor3=Color3.new(1,1,1),Visible=false});segments[index]=f end
+            f.BackgroundColor3=c==U.HoverModel and U.HoverColor or Color3.new(1,1,1)
             local a,b=c:FindFirstChild(pair[1]),c:FindFirstChild(pair[2]);f.Visible=false
             if a and b and a:IsA("BasePart")and b:IsA("BasePart")then
                 local p,ok=cam:WorldToViewportPoint(a.Position);local q,ok2=cam:WorldToViewportPoint(b.Position)
@@ -308,31 +309,60 @@ local function skeletons(cam)
         end
     end
 end
-local function field(x,names)
-    if not x then return nil end
-    for _,name in ipairs(names)do local a=x:GetAttribute(name);if type(a)=="string"or type(a)=="number"then return a end;local v=x:FindFirstChild(name);if v and (v:IsA("StringValue")or v:IsA("NumberValue")or v:IsA("IntValue"))then return v.Value end end
+local portrait=M("ImageLabel",card,{Position=UDim2.new(1,-72,0,7),Size=UDim2.fromOffset(64,64),BackgroundTransparency=1,Visible=false})
+local cardScale=M("UIScale",card,{Scale=1})
+local cardRows={}
+cardText.Visible=false
+for i=1,12 do
+    local row=cardText:Clone()
+    row.Position=UDim2.fromOffset(10,6+(i-1)*18)
+    row.Size=UDim2.new(1,i<=4 and -86 or -20,0,18)
+    row.TextWrapped=false;row.TextTruncate=Enum.TextTruncate.AtEnd
+    row.TextSize=i==1 and 17 or 15;row.Parent=card;cardRows[i]=row
 end
 local function info(target)
-    card.Visible=F.Info and target~=nil;card.Position=UDim2.fromOffset(F.InfoX,F.InfoY)
+    card.Visible=F.Info and target~=nil and target.Model.Parent~=nil
     if not card.Visible then return end
-    local p=owner(target.Model);local weapon
-    if p then local selectedWeapon=p:FindFirstChild("CurrentSelectedObject");if selectedWeapon and selectedWeapon:IsA("ObjectValue")then weapon=selectedWeapon.Value end end
-    local name=p and p.Name or "Identity unavailable"
-    local definition=weapon;if definition and definition:IsA("ObjectValue")then definition=definition.Value end
-    local weaponName=field(definition,{"DisplayName","ItemName","Name"})
-    local ammo=field(weapon,{"BulletsInMagazine","Ammo","AmmoInMag","CurrentAmmo","MagazineAmmo"})
-    local rows={name..string.format(" | %.0f m",target.Distance)}
+    local p=owner(target.Model)
+    local image=p and p.UserId>0 and ("rbxthumb://type=AvatarHeadShot&id="..p.UserId.."&w=150&h=150")or ""
+    if portrait.Image~=image then portrait.Image=image end
+    portrait.Visible=image~=""
+    local count=0
+    local function line(str,gold)
+        if count>=#cardRows then return end
+        count=count+1
+        local row=cardRows[count];row.Text=str;row.Visible=true
+        row.TextColor3=gold and Color3.fromRGB(224,196,112)or Color3.fromRGB(238,238,244)
+    end
+    line(p and p.Name or "Identity unavailable")
     if p then
-        local active=D.Items.Equipped(p)
-        table.insert(rows,"In hand: "..(active and active.Name or "n/a"))
+        local gear={};local guns=0
         for _,entry in ipairs(D.Items.Read(p))do
-            if entry.Source=="GunInventory"then table.insert(rows,string.format("%s [%s | %s]",entry.Name,tostring(entry.Ammo or "?"),tostring(entry.Reserve or "?")))
-            elseif entry.Slot=="Hat"or entry.Slot=="Vest"or entry.Slot=="Backpack"then table.insert(rows,entry.Slot..": "..entry.Name)end
-            if #rows>=8 then break end
+            if entry.Source=="GunInventory"and guns<6 then
+                line(string.format("%s [%s | %s]",entry.Name,tostring(entry.Ammo or "?"),tostring(entry.Reserve or "?")))
+                guns=guns+1
+            elseif entry.Source=="Equipment"then gear[entry.Slot]=entry.Name end
         end
-    else table.insert(rows,"Player identity unavailable")end
-    table.insert(rows,target.Visible and "VISIBLE"or "NOT VISIBLE")
-    card.Size=UDim2.fromOffset(320,16+#rows*18);cardText.Text=table.concat(rows,"\n")
+        for _,slot in ipairs({"Hat","Vest","Backpack"})do
+            if gear[slot]then line((slot=="Hat"and "Helmet"or slot)..": "..gear[slot],true)end
+        end
+        local active=D.Items.Equipped(p)
+        if active then line("In hand: "..active.Name)end
+    end
+    line(string.format("%.0f m  |  %s",target.Distance,target.Visible and "VISIBLE"or "NOT VISIBLE"))
+    for i=count+1,#cardRows do cardRows[i].Visible=false end
+    local h=math.max(80,14+count*18)
+    local size=D.Gui.AbsoluteSize
+    local scale=math.min(F.InfoScale or 1,size.X/340,size.Y/h)
+    cardScale.Scale=scale;card.Size=UDim2.fromOffset(340,h)
+    local inset=game:GetService("GuiService"):GetGuiInset()
+    card.Position=UDim2.fromOffset(inset.X+math.clamp(F.InfoX,0,math.max(0,size.X-340*scale)),inset.Y+math.clamp(F.InfoY,0,math.max(0,size.Y-h*scale)))
+end
+function F.VisualLabel(model,dist)
+    local p=owner(model)
+    if not p then return "[ "..dist.." ]" end
+    local item=D.Items.Equipped(p)
+    return (item and (item.Name.."\n")or "").."[ "..p.Name.." ]\n[ "..dist.." ]"
 end
 local function weaponChams()end -- Legacy settings migrate to chams.luau.
 local carsOn=false
@@ -404,6 +434,18 @@ local function crosshairTarget(cam)
     local distance=hit.Distance/D.Units()
     if distance<F.Minimum or distance>F.Range then return nil,hit end
     return {Model=model,Part=hit.Instance,Position=hit.Position,Distance=distance,Visible=true},hit
+end
+local focusParams=RaycastParams.new()
+focusParams.FilterType=Enum.RaycastFilterType.Exclude
+function F.VisualFocus(cam,meters)
+    if not cam then return nil end
+    local skip={cam}
+    if me.Character then table.insert(skip,me.Character)end
+    if localBody then table.insert(skip,localBody)end
+    if localCollider and localCollider.Parent then table.insert(skip,localCollider.Parent)end
+    focusParams.FilterDescendantsInstances=skip
+    local hit=workspace:Raycast(cam.CFrame.Position,cam.CFrame.LookVector*math.min(15000,meters*D.Units()),focusParams)
+    if hit then return F.ModelFromHit(hit.Instance)end
 end
 function F.Render(dt)
     local cam=workspace.CurrentCamera;if not cam then release();return end
@@ -527,7 +569,7 @@ function F.Import(data)
         if type(v)~="number"or v==v and math.abs(v)<100000 then F[k]=v end
     end end
     local limits={PredictionMinimum={0,250},InputGain={.05,5},Smooth={1,40},VelocityResponse={1,40},LeadMs={0,500},BulletSpeed={0,3000},Drop={0,100},Reaction={0,1000},TriggerDelay={60,1500},
-        Range={5,5000},Minimum={0,20},InfoFOV={10,500},TextSize={10,30},TextX={-800,800},TextY={-600,600},InfoX={0,2000},InfoY={0,1200},ScannerX={0,3000},ScannerY={0,2000},ScannerRange={5,5000},
+        Range={5,5000},Minimum={0,20},InfoFOV={10,500},TextSize={10,30},TextX={-800,800},TextY={-600,600},InfoX={0,7680},InfoY={0,4320},InfoScale={.6,1.6},ScannerX={0,3000},ScannerY={0,2000},ScannerRange={5,5000},
         TriggerFOV={1,600},SyncTolerance={1,30},WeaponAlpha={0,.9},WeaponColor={1,#D.Palette},CarRange={5,1000}}
     for k,bounds in pairs(limits)do F[k]=math.clamp(F[k],bounds[1],bounds[2])end
     F.WeaponColor=math.floor(F.WeaponColor)
@@ -585,8 +627,9 @@ U.Toggle("Visuals","Skeleton / info","Simple skeletons",false,function(v)F.Skele
 U.Toggle("Visuals","Skeleton / info","Visibility text",true,function(v)F.Visibility=v end,2,"Visibility")
 U.Toggle("Visuals","Skeleton / info","Target information",false,function(v)F.Info=v end,2,"Info")
 U.Number("Visuals","Skeleton / info","Info radius (px)",180,10,500,1,function(n)F.InfoFOV=n end,2)
-U.Number("Visuals","Skeleton / info","Info X",24,0,2000,1,function(n)F.InfoX=n end,2)
-U.Number("Visuals","Skeleton / info","Info Y",120,0,1200,1,function(n)F.InfoY=n end,2)
+U.Number("Visuals","Skeleton / info","Info scale (%)",100,60,160,1,function(n)F.InfoScale=n/100 end,2,"CardScale")
+U.Number("Visuals","Skeleton / info","Info X",24,0,7680,1,function(n)F.InfoX=n end,2)
+U.Number("Visuals","Skeleton / info","Info Y",120,0,4320,1,function(n)F.InfoY=n end,2)
 U.Number("Visuals","Skeleton / info","Visibility text X",0,-800,800,1,function(n)F.TextX=n end,2)
 U.Number("Visuals","Skeleton / info","Visibility text Y",0,-600,600,1,function(n)F.TextY=n end,2)
 U.Number("Visuals","Skeleton / info","Overlay font size",14,10,30,1,function(n)F.TextSize=n end,2)
