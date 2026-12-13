@@ -1,0 +1,29 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JJS • Обзор сессии</title>
+<style>body{background:#12191e;color:#dae6ea;font:16px system-ui;max-width:1140px;margin:4vh auto;padding:0 20px}h1{font-size:26px}small,a{color:#57e5bc}input,select,button{padding:12px;background:#22313c;color:white;border:1px solid #435763;border-radius:7px;font-size:16px}input{width:42%}article{padding:14px 0;border-top:1px solid #344652;display:grid;grid-template-columns:20% 1fr 24%;gap:14px;overflow-wrap:anywhere}a{margin-right:9px}b{font-weight:500}p{color:#a8c1ce}</style>
+<small>JJS / EDITOR SCANNER</small><h1>Обзор сессии</h1>
+<p id="summary"></p>
+<select id="mode"><option>Текст на экране</option><option>Идентификаторы</option><option>Параметры</option><option>Файлы</option></select>
+<input id="q" placeholder="Поиск по имени, полю, ID или разделу">
+<button id="back">Назад</button> <button id="next">Далее</button>
+<p id="total"></p><main></main>
+<script>
+const [m,lines,ids,params]=__PAYLOAD__;
+const el=id=>document.getElementById(id);
+el('summary').textContent='Кадры '+m.frames+' · Без текста '+m.empty+' · Возможные ID '+m.idCandidates+' · Совпали с экспортом '+m.correlated+' · Ошибки '+m.errors+' · Данные требуют проверки';
+let page=0;
+const rows=[lines.map(x=>[x.category,x.value,x.evidence]),ids.map(x=>[x.id,(x.bothSources?'Экран + экспорт • ':'')+x.listed.map(y=>y.label).join(', ')+' • '+x.evidence.length+' упоминаний',x.evidence]),params.map(x=>[x.category,x.key+' = '+x.value,[x]]),m.files.map(x=>[x.category,x.file+' • '+x.fields+' полей • замечаний к связям '+x.graphIssues,[{graph:x.prefix+'graph.json'}]])];
+function draw(){
+ const query=el('q').value.toLowerCase(),data=rows[el('mode').selectedIndex].filter(x=>(x[0]+' '+x[1]).toLowerCase().includes(query));
+ page=Math.max(0,Math.min(page,Math.ceil(data.length/60)-1));
+ el('total').textContent='Найдено '+data.length+' · Страница '+(page+1);
+ const main=document.querySelector('main');main.replaceChildren();
+ for(const [a,b,refs] of data.slice(page*60,page*60+60)){
+ const row=document.createElement('article');
+ for(const value of [a,b]){const n=document.createElement('b');n.textContent=value;row.append(n)}
+ const links=document.createElement('div');
+ for(const r of refs.slice(0,5)){const n=document.createElement('a');n.target='_blank';n.rel='noopener';n.href=r.graph||('../'+(r.row===undefined?'inputs':'frames')+'/'+encodeURIComponent(r.file));n.textContent=r.graph?'Граф':r.row===undefined?'Экспорт':'Кадр';links.append(n)}
+ row.append(links);main.append(row)}
+}
+el('q').oninput=el('mode').onchange=()=>{page=0;draw()};el('back').onclick=()=>{page--;draw()};el('next').onclick=()=>{page++;draw()};draw();
+</script></html>

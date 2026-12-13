@@ -1,0 +1,2009 @@
+{
+ "sources": [
+  {
+   "url": "https://jjswiki.com/wiki/build-mode/skill-builder/",
+   "status": "unconfirmed",
+   "htmlSHA256": "34493f35aae33a1c4c9055abf465f9334928b6fbd8f1c2b0c90534a7b7890205",
+   "title": "Build Mode/Skill Builder | Jujutsu Shenanigans Wiki"
+  },
+  {
+   "url": "https://jjs-wiki.com/wiki/build-mode/skill-builder/",
+   "status": "unconfirmed",
+   "htmlSHA256": "9ce3c935b0224d39bbce38219fffcf1045b685db097d195d9b561d372b8d8e42",
+   "title": "Build Mode/Skill Builder | Jujutsu Shenanigans Wiki"
+  },
+  {
+   "url": "https://jujutsu-shenanigans.fandom.com/wiki/Build_Mode/Skill_Builder",
+   "status": "unconfirmed"
+  },
+  {
+   "url": "https://jjswiki.com/wiki/build-mode/",
+   "status": "unconfirmed",
+   "htmlSHA256": "f1762c40011d48913f742a38798b427d84159f5a323f2d15978783019b4349d3",
+   "title": "Build Mode | Jujutsu Shenanigans Wiki"
+  },
+  {
+   "url": "https://jujutsu-shenanigans.fandom.com/wiki/Build_Mode",
+   "status": "unconfirmed"
+  },
+  {
+   "url": "https://jjswiki.com/wiki/build-mode/workshop/",
+   "status": "partial",
+   "htmlSHA256": "27c6c28564f3d5d782871bbc3c191195c50236755181c130a1354a5671ea34a3",
+   "title": "Build Mode/Workshop | Jujutsu Shenanigans Wiki"
+  },
+  {
+   "url": "https://jjs-wiki.com/wiki/update-log/",
+   "status": "unconfirmed",
+   "htmlSHA256": "bcafc868f25c1669d777de2ebf3ce469e4d54ca96ec8c7e8bdc99f9120b14c43",
+   "title": "Update Log | Jujutsu Shenanigans Wiki"
+  },
+  {
+   "url": "https://jujutsu-shenanigans.fandom.com/wiki/Update_Log",
+   "status": "unconfirmed"
+  },
+  {
+   "url": "https://jjsbuilder.com/guides/jjs-skill-builder-nodes/",
+   "status": "partial",
+   "htmlSHA256": "2acf56da67ace49e068a62bfb4dc0faab42ef535647e0dc640468c4438ae8974",
+   "title": "JJS Skill Builder Nodes Guide – Every Node &amp; Link User | JJS Skill Builder"
+  },
+  {
+   "url": "https://jjsbuilder.com/guides/how-to-use-jjs-skill-builder/",
+   "status": "partial",
+   "htmlSHA256": "048bdb3201ec3cd12f5da4f3af76b751437fa6f8cec7e65359f77a6976f17dbd",
+   "title": "How to Use JJS Skill Builder | JJS Skill Builder | JJS Skill Builder"
+  },
+  {
+   "url": "https://jjsbuilder.com/guides/jjs-build-mode/",
+   "status": "partial",
+   "htmlSHA256": "93f2f8031e10920cfcd50e68516fe2a051b781dff113a70ff2824960d61d28c3",
+   "title": "JJS Build Mode Guide – Skill Builder, IDs, and Custom Moves | JJS Skill Builder"
+  },
+  {
+   "url": "https://jujutsushenanigans.org/custom-moveset/",
+   "status": "partial",
+   "htmlSHA256": "3848505e0afd675ca19a24d6b03d85c6609f85e106b4f9dfa762c713ff74d8ed",
+   "title": "Jujutsu Shenanigans Custom Moveset &amp; Skill Builder Guide"
+  },
+  {
+   "url": "https://jjsbuilder.com/guides/how-to-import-jjs-moveset-codes/",
+   "status": "partial",
+   "htmlSHA256": "1a5ccef705c9ec5694e19ea7336de1fcf5c1eb91050c22e7dbbe34101d5283b8",
+   "title": "How to Import JJS Moveset Codes in Jujutsu Shenanigans (Step-by-Step Guide) | JJS Skill Builder"
+  },
+  {
+   "url": "https://jjsskillbuilder.com/animation-ids",
+   "status": "partial",
+   "htmlSHA256": "02c556bb25117091a18ead6394ddea59c1e21bd6018cf71aad85ea26609eb245",
+   "title": "JJS Animation IDs - Anim Finder | JJS Skill Builder"
+  },
+  {
+   "url": "https://jjsbuilder.com/ids/animation-ids/",
+   "status": "partial",
+   "htmlSHA256": "b1d303aca6367b3753f00fc691a1b83b10327d92bb6b0c1f680612cd909a5b15",
+   "title": "85+ JJS Animation IDs for Roblox Jujutsu Shenanigans | JJS Skill Builder"
+  },
+  {
+   "url": "https://jjsskillbuilder.com/sound-ids",
+   "status": "partial",
+   "htmlSHA256": "0326e59941064508a56fc7ee89250a6ebbb2de41fc06da04f5ee77178671a93d",
+   "title": "JJS Sound IDs: Downslam, Combat &amp; SFX | JJS Skill Builder"
+  },
+  {
+   "url": "https://jjsbuilder.com/ids/sound-ids/",
+   "status": "partial",
+   "htmlSHA256": "5e3b9c7d68688486c10ed1a8a0f20476f70ef2b9a2b3e0d5f2eaaa8f6b8def3d",
+   "title": "JJS Sound IDs: M1, Black Flash, Voice Lines &amp; SFX | JJS Skill Builder"
+  },
+  {
+   "url": "https://jjsbuilder.com/guides/complete-sound-id-guide/",
+   "status": "partial",
+   "htmlSHA256": "d426b8690cf47d21bd7538a9b45310238d0ba4eb9a2534e85ffd5400434ff2f3",
+   "title": "Complete JJS Sound ID Guide - How to Use Sound Effects in Skill Builder | JJS Skill Builder"
+  },
+  {
+   "url": "https://jjsbuilder.com/jjs-mesh-ids/",
+   "status": "partial",
+   "htmlSHA256": "d591909d03e304d33dc9e618870f2284dba846125233a3c57b3d0479c9398b26",
+   "title": "JJS Mesh IDs &amp; Texture IDs for Skill Builder | JJS Skill Builder"
+  },
+  {
+   "url": "https://jjsbuilder.com/jjs-image-ids/",
+   "status": "partial",
+   "htmlSHA256": "4ae197cec195e6eb51112983c35c3792e945d9d5f6d2cd87b440bef5b88d1884",
+   "title": "JJS Image IDs, Decal IDs &amp; Billboard IDs | JJS Skill Builder"
+  },
+  {
+   "url": "https://jjsskillbuilder.com/mesh-ids",
+   "status": "partial",
+   "htmlSHA256": "b317fd7c419f307b16966392c93272a4a80f904a5b76f3c772e112003ee785d4",
+   "title": "JJS Mesh IDs, Boombox &amp; VFX List | JJS Skill Builder"
+  },
+  {
+   "url": "https://jjsbuilder.com/particle-vfx/",
+   "status": "partial",
+   "htmlSHA256": "e3dab6c4c260da957b0271eb17124a60d7727d2c18ebe336e67b0a92854cbb18",
+   "title": "JJS Particle VFX Packs &amp; Import Codes | JJS Skill Builder"
+  },
+  {
+   "url": "https://jjsbuilder.com/particle-vfx/characters/",
+   "status": "partial",
+   "htmlSHA256": "478f81fcb8be3ec22fb830e9e273ae28e3f76a0538259337e34b4c5486b43e25",
+   "title": "JJS Character VFX Presets &amp; Import Codes | JJS Skill Builder"
+  },
+  {
+   "url": "https://jjsbuilder.com/guides/jjs-particle-emitter-guide/",
+   "status": "partial",
+   "htmlSHA256": "4e386c6e00700ad9bca787527afcb5c1b71b7ca9f7590b887cb275166d62dc5a",
+   "title": "JJS Particle Emitter Guide – Skill Builder Settings Explained | JJS Skill Builder"
+  },
+  {
+   "url": "https://jjsbuilder.com/moveset-codes/",
+   "status": "partial",
+   "htmlSHA256": "9c8048979223fbff52dfa00b70e2768e4dd09b46b05d837870436bca600f99bc",
+   "title": "JJS Custom Movesets &amp; Roblox Moveset Codes | JJS Skill Builder | JJS Skill Builder"
+  },
+  {
+   "url": "https://jjsbuilder.com/builds/",
+   "status": "partial",
+   "htmlSHA256": "bab790f874c1e7e3c79f8b1cf110121503b11d978d6255fb98f07e8224c797ac",
+   "title": "Community builds | JJS Skill Builder shares | JJS Skill Builder | JJS Skill Builder"
+  },
+  {
+   "url": "https://jjsskillbuilder.com/",
+   "status": "partial",
+   "htmlSHA256": "248b25504b20be8fb357e907b68185cb1c7c30371061606037d16cf088554016",
+   "title": "JJS Skill Builder - Online Moveset Maker &amp; Editor"
+  },
+  {
+   "url": "https://shenanigeditor.com/",
+   "status": "partial",
+   "htmlSHA256": "aeb0cfd0f8b272e67775228b63474a21453036f40ed98523522900bfd8ba9142",
+   "title": "Moveset editor &#xB7; Shenanigeditor"
+  },
+  {
+   "url": "https://github.com/Deptr-softwares/JJS-Skill-Builder-json-readers",
+   "status": "partial",
+   "htmlSHA256": "54d39576bf943f4fcc003c23ced383a9045e497a2b80f3e0a6ba0ba1c28d602d",
+   "title": "GitHub - Deptr-softwares/JJS-Skill-Builder-json-readers: This tool is mainly used to make jjs sb code actually readable and editable; which "
+  },
+  {
+   "url": "https://github.com/Deptr-softwares/JJS-Skill-Builder-json-readers/blob/main/readers.py",
+   "status": "partial",
+   "htmlSHA256": "17d4aeff1042b19a7b7688d35bde193e74c7bc7dd12f44e48daabf28d7e7f5eb",
+   "title": "JJS-Skill-Builder-json-readers/readers.py at main · Deptr-softwares/JJS-Skill-Builder-json-readers · GitHub"
+  },
+  {
+   "url": "https://jjsbuilder.com/ids/",
+   "status": "partial",
+   "htmlSHA256": "b676b553be47f0fe129c4614418c23f230e068c6b2ce2ea804ddc1d8c4f6b1ea",
+   "title": "JJS IDs – Sound, Image, Mesh, Animation &amp; Outfit IDs | JJS Skill Builder"
+  },
+  {
+   "url": "https://github.com/Gor1K349/magic",
+   "status": "unconfirmed"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/Gor1K349/magic/main/script.luau",
+   "status": "unconfirmed"
+  }
+ ],
+ "columns": [
+  "category",
+  "label",
+  "id",
+  "url"
+ ],
+ "assets": [
+  [
+   "animation",
+   "Gojo.HollowPurple",
+   "132748613906344",
+   "https://jjsskillbuilder.com/animation-ids"
+  ],
+  [
+   "animation",
+   "Gojo.InfiniteVoid",
+   "132725601768618",
+   "https://jjsskillbuilder.com/animation-ids"
+  ],
+  [
+   "animation",
+   "Gojo.LapseBlue",
+   "137865634124104",
+   "https://jjsskillbuilder.com/animation-ids"
+  ],
+  [
+   "animation",
+   "Gojo.LapseBlueMaximum",
+   "101162958113766",
+   "https://jjsskillbuilder.com/animation-ids"
+  ],
+  [
+   "animation",
+   "Gojo.RapidPunches",
+   "95421145178968",
+   "https://jjsskillbuilder.com/animation-ids"
+  ],
+  [
+   "animation",
+   "Gojo.ReversalRed",
+   "137654778575373",
+   "https://jjsskillbuilder.com/animation-ids"
+  ],
+  [
+   "animation",
+   "Gojo.ReversalRedMaximum",
+   "124937162378188",
+   "https://jjsskillbuilder.com/animation-ids"
+  ],
+  [
+   "animation",
+   "Gojo.Teleport",
+   "99920923658527",
+   "https://jjsskillbuilder.com/animation-ids"
+  ],
+  [
+   "animation",
+   "Gojo.TwofoldHit",
+   "132673356426065",
+   "https://jjsskillbuilder.com/animation-ids"
+  ],
+  [
+   "animation",
+   "Gojo.TwofoldKick",
+   "104749346956269",
+   "https://jjsskillbuilder.com/animation-ids"
+  ],
+  [
+   "animation",
+   "Gojo.Ultimate",
+   "84716311536982",
+   "https://jjsskillbuilder.com/animation-ids"
+  ],
+  [
+   "animation",
+   "Gojo.ShortVoid",
+   "116811846715462",
+   "https://jjsskillbuilder.com/animation-ids"
+  ],
+  [
+   "sound",
+   "M1 Swing",
+   "4571259077",
+   "https://jjsbuilder.com/ids/sound-ids/"
+  ],
+  [
+   "sound",
+   "M1 Hit 1",
+   "8595975878",
+   "https://jjsbuilder.com/ids/sound-ids/"
+  ],
+  [
+   "sound",
+   "M1 Hit 2",
+   "8595975878",
+   "https://jjsbuilder.com/ids/sound-ids/"
+  ],
+  [
+   "sound",
+   "M1 Hit 3",
+   "8595975458",
+   "https://jjsbuilder.com/ids/sound-ids/"
+  ],
+  [
+   "sound",
+   "M1 Hit 4 (finisher)",
+   "8595974357",
+   "https://jjsbuilder.com/ids/sound-ids/"
+  ],
+  [
+   "mesh",
+   "Max Elephant",
+   "118499436150992",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Max Elephant",
+   "111018110316065",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Incomplete Shrine",
+   "111061721708931",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Incomplete Shrine",
+   "127201557146623",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Right Gloves",
+   "80892255694739",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Right Gloves",
+   "100965566803220",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Left Gloves",
+   "78097228026149",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Left Gloves",
+   "100965566803220",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Glock",
+   "437247407",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Glock",
+   "437247509",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "BeoWulf Body",
+   "127946321224391",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "BeoWulf Body",
+   "79074188625802",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "BeoWulf Left Leg",
+   "103678859490311",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "BeoWulf Left Leg",
+   "93645766984520",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "BeoWulf Right Leg",
+   "83758094990876",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "BeoWulf Right Leg",
+   "133648890698154",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Sukuna Mouth (Open)",
+   "89405302538581",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Sukuna Mouth (Open)",
+   "99276704300666",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Sukuna Mouth (Closed)",
+   "132657051669781",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Sukuna Mouth (Closed)",
+   "94699978794530",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Naoya Blue Figure 1",
+   "137056427901648",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Naoya Blue Figure 1",
+   "129987749277465",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Naoya Blue Figure 2",
+   "128464764022318",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Naoya Blue Figure 2",
+   "129987749277465",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Mesh Content (Open)",
+   "127175436279274",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Mesh Content (Open)",
+   "110873207034123",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Mesh Content (Closed)",
+   "75335318554236",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Mesh Content (Closed)",
+   "110873207034123",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Calamity Claw Right Arm (No Fingers)",
+   "89463932787186",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Calamity Claw Right Arm (No Fingers)",
+   "108432054732719",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "image",
+   "Ground Crack",
+   "83787990994298",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Dots",
+   "83444000118004",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Yuji Icon 1",
+   "109709098915691",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Yuji Icon 2",
+   "115515035780638",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Shrine Mode",
+   "105766037044997",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Blood Mode",
+   "95158758036840",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Unleashing Potential",
+   "92610610897354",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Awakens",
+   "71216740633978",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "It's Time We End",
+   "120620795257909",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "The Cycle of Curses",
+   "102320680143945",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Divergent Fist",
+   "112389143211378",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Black Flash",
+   "108739676472640",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Dismantle",
+   "128685650829745",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Yuji Domain",
+   "82115534448774",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Piercing Blood",
+   "130719530323073",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Slaughter Demon",
+   "114192286207720",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Slaughter Demon Cover",
+   "108504074278119",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Gojo Icon",
+   "126299121303108",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Gojo JSD Icon",
+   "95845868995925",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Honored 1",
+   "118273947330084",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Honored 2",
+   "86474657393453",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Nah, I'd Win",
+   "103077730304317",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "You Crying?",
+   "71599634033135",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Red",
+   "77100817003389",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Blue",
+   "85357385355564",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Purple",
+   "137379930640141",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Gojo Domain Expansion",
+   "125810477546683",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Falling Blossom Emotion",
+   "105517775039399",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "animation",
+   "Impact1",
+   "91186117342",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Impact2",
+   "9118615862",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Impact3",
+   "9118614058",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Impact4",
+   "9116816096",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "RagdollFall1",
+   "3784888301",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "RagdollFall2",
+   "3784888809",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "RagdollFall3",
+   "3784889529",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Break (downslam)",
+   "3778609188",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "StrikeStart (Mahito blade windup)",
+   "17866719328",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Strike (Mahito blade hit)",
+   "17866718764",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Chase (normal front dash)",
+   "4909206080",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "DashHit (normal front dash hit)",
+   "8595975458",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "SideDash",
+   "3929467229",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Block1",
+   "4306994267",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Block2",
+   "4306994664",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Block3",
+   "4306994923",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Swing",
+   "4571259077",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Hit1",
+   "8595975878",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Hit2",
+   "8595975878",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Hit3",
+   "8595975458",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Hit (finisher)",
+   "8595974357",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "LapseBluePull",
+   "411286671",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Grab",
+   "9105467029",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Infinity",
+   "9066732918",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Red Wind",
+   "6006851551",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Red Throw",
+   "154787303",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Red Explode",
+   "3059775624",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "BlackFlashHit",
+   "12764933067",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "TwofoldKick Swing1",
+   "3755637186",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "TwofoldKick Swing2",
+   "3755636992",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "TwofoldKick Hit1",
+   "4086172909",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "TwofoldKick Hit2",
+   "7515452875",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "TeleportWindup",
+   "9118159096",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "GlassBreak",
+   "6737581315",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "CursedStrikes Startup",
+   "16773286492",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "FrontSlide",
+   "3084314259",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "CursedStrikes Hit",
+   "16773286330",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Aerial Spin",
+   "8120249833",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Rush",
+   "3084314259",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "GroundImpact",
+   "7093763783",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "DivergentFist Crack",
+   "4403634269",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "DivergentFist Swing",
+   "4059009185",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Divergent",
+   "5795505380",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "DivergentHit",
+   "7515452875",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "BlackFlashSparks",
+   "12764933067",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "BlackFlash",
+   "9114314398",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Dismantle Slash",
+   "935843979",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "FinishSlash",
+   "9119749145",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Run Forward",
+   "4909206080",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Walk",
+   "3929467229",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Jump",
+   "8120249833",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Land",
+   "7093763783",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Slide",
+   "3084314259",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Punch Forward",
+   "4571259077",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Punch Swing",
+   "3755637186",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Punch Hit",
+   "8595975878",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Uppercut",
+   "4086172909",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Kick Swing",
+   "9126228977",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Kick Hit",
+   "9118614717",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Roundhouse Kick",
+   "7515452875",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Axe Kick",
+   "9113504593",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Backflip",
+   "8120249833",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Frontflip",
+   "3084314259",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Generic Startup",
+   "16773286492",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Charge Startup",
+   "17046377464",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Heavy Windup",
+   "17725418857",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Quick Startup",
+   "9125615451",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Teleport Windup",
+   "9118159096",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Grab Startup",
+   "9105467029",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Throw",
+   "3932587669",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Slam",
+   "9116684884",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Ground Slam",
+   "6324841214",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Counter Stance",
+   "9113764330",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Parry",
+   "6470740758",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Block",
+   "4306994267",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Perfect Block",
+   "9125615451",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Explosion",
+   "3059775624",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Large Explosion",
+   "7602599324",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Shockwave",
+   "4299623070",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Glass Break",
+   "6737581315",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Shatter",
+   "6737581507",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Teleport In",
+   "9118159096",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Teleport Out",
+   "17169364809",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Speed Dash",
+   "17046281380",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "animation",
+   "Afterimage",
+   "123491349270512",
+   "https://jjsbuilder.com/ids/animation-ids/"
+  ],
+  [
+   "mesh",
+   "Calamity Claw Left Arm (No Fingers)",
+   "133178564559497",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Calamity Claw Left Arm (No Fingers)",
+   "108432054732719",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Calamity Claw Right Arm (With Fingers)",
+   "125987817895805",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Calamity Claw Right Arm (With Fingers)",
+   "108432054732719",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Calamity Claw Left Arm (With Fingers)",
+   "90937330986893",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Calamity Claw Left Arm (With Fingers)",
+   "108432054732719",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Toji Worm (Open Mouth)",
+   "78354020599921",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Toji Worm (Open Mouth)",
+   "113663849897826",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Toji Worm (Closed Mouth)",
+   "128947723684567",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Toji Worm (Closed Mouth)",
+   "126526255633648",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Yuta Metal Arm",
+   "97970364830085",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Yuta Metal Arm",
+   "136345724276974",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Yuji Domain Expansion",
+   "94748216685257",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Yuji Domain Expansion",
+   "84941767381327",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Slaughter Demon",
+   "114192286207720",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Slaughter Demon Cover",
+   "108504074278119",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Yuji Scissor Circle",
+   "119120915866308",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Yuji Scissor Circle",
+   "135306623680271",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Yuji Scissor Frame 1",
+   "92983814376314",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Yuji Scissor Frame 1",
+   "135306623680271",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Yuji Scissor Frame 2",
+   "110241368576270",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Yuji Scissor Frame 2",
+   "135306623680271",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Yuji Scissor Frame 3",
+   "85725922155688",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Yuji Scissor Frame 3",
+   "135306623680271",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Yuji Scissor Frame 4",
+   "105780788822798",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Yuji Scissor Frame 4",
+   "135306623680271",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Yuji Left Scissor Piece",
+   "91443475956592",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Yuji Left Scissor Piece",
+   "135306623680271",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Yuji Right Scissor Piece",
+   "73022986599511",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Yuji Right Scissor Piece",
+   "135306623680271",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Yuji Scissor Cutting Line",
+   "89034663636945",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Yuji Scissor Cutting Line",
+   "135306623680271",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Yuji Claws",
+   "97653856899144",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Sharpened Playful Cloud",
+   "80796314822102",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Sharpened Playful Cloud",
+   "93473423466486",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Playful Cloud Segment",
+   "71014655489448",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Playful Cloud Segment",
+   "93473423466486",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Full Playful Cloud",
+   "81926692005306",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Full Playful Cloud",
+   "93473423466486",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Mei Mei Axe",
+   "89174111406172",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Mei Mei Axe",
+   "97253098912094",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Split Soul Katana",
+   "138444795608504",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Split Soul Katana",
+   "77138703121830",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Inverted Spear of Heaven",
+   "102105989219593",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Inverted Spear of Heaven",
+   "131973336159513",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Yuta Katana",
+   "87432200902531",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Yuta Katana",
+   "83359618997134",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Vibraslap",
+   "73103282872272",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Vibraslap",
+   "113492790086560",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Gavel",
+   "120545876937090",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Gavel",
+   "121702386941389",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Gavel 2",
+   "86058909971708",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Gavel 2",
+   "75126452066743",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Gavel 3",
+   "108837123921990",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Gavel 3",
+   "72422758837580",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Executioner&#x27;s Sword",
+   "94531023203688",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Executioner&#x27;s Sword",
+   "140292736890168",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Dragon Bone",
+   "127402484936932",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Dragon Bone",
+   "129653560879415",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Maki Split Soul Katana",
+   "138444795608504",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Maki Split Soul Katana",
+   "123879722572065",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Tozama",
+   "127275111980811",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Tozama",
+   "109027168346097",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Kashimo Staff",
+   "131191336403163",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Kashimo Staff",
+   "71797739025249",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Yuji Gauntlets / Claws of Calamity",
+   "132292216248313",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Yuji Gauntlets / Claws of Calamity",
+   "118156598389517",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Kamutoke",
+   "127808087314437",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Kamutoke",
+   "96089277235575",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Hiten",
+   "98433652204411",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Hiten",
+   "98460862343978",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Kurourushi Sword",
+   "115597874985905",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Kurourushi Sword",
+   "82427804163347",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Tanto",
+   "96855478249086",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Tanto",
+   "114578701591022",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Nobara Hammer",
+   "96992182691691",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Nobara Hammer",
+   "73860260770089",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Nails",
+   "93417894962836",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Nails",
+   "94510677544884",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Straw Doll",
+   "117135930467583",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Straw Doll",
+   "114492618722661",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Jet Black",
+   "114975150009770",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Jet Black",
+   "117730319981339",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Megumi Sword",
+   "112002616335541",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Megumi Sword",
+   "118658377145717",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Yuta Sword",
+   "120354054915004",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Yuta Sword",
+   "118628761846632",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Yuta Scabbard",
+   "92990115484087",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Yuta Scabbard",
+   "81207988944668",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Yuta Sword (Positioned)",
+   "84227497045994",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Yuta Sword (Positioned)",
+   "78216305699238",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Yuta Sheathe (Positioned)",
+   "128339561163061",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Yuta Sheathe (Positioned)",
+   "78216305699238",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Rika&#x27;s Ring",
+   "132025768145553",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Rika&#x27;s Ring",
+   "129980337464626",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Yuta Megaphone",
+   "81089017092966",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Yuta Megaphone",
+   "100474434914547",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Yuta Stitches",
+   "87864498603222",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Yuta Stitches",
+   "128153970595640",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Yuta Metal Arm (Pack)",
+   "74018145153481",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Yuta Metal Arm (Pack)",
+   "121555780665627",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Rock",
+   "131124000870627",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Rock",
+   "94174948173086",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Earth / Rock Pillar",
+   "107445878955927",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Earth / Rock Pillar",
+   "74184791526286",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Wind Effect",
+   "130763753620610",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Wind Effect",
+   "101919176010049",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Lightning Effect",
+   "130763753620610",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Lightning Effect",
+   "8617980454",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Jogo Body — Head",
+   "124117787982507",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Jogo Body — Head",
+   "86125066739517",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Jogo Body — Torso",
+   "105074873502422",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Jogo Body — Torso",
+   "107504393321899",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Jogo Body — Right Arm",
+   "94322972231963",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Jogo Body — Right Arm",
+   "107504393321899",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Jogo Body — Left Arm",
+   "76748343170364",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Jogo Body — Left Arm",
+   "107504393321899",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Jogo Body — Left Leg",
+   "77238426632543",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Jogo Body — Left Leg",
+   "107504393321899",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Jogo Body — Right Leg",
+   "78420513469953",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Jogo Body — Right Leg",
+   "107504393321899",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Jogo Body — Short Sleeve Right",
+   "134782898295885",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Jogo Body — Short Sleeve Right",
+   "107504393321899",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Jogo Body — Short Sleeve Left",
+   "121819503534613",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Jogo Body — Short Sleeve Left",
+   "107504393321899",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Jogo Ground Volcano 1",
+   "109397862866638",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Jogo Ground Volcano 1",
+   "17535583394",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "mesh",
+   "Jogo Ground Volcano 2",
+   "75181495698945",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "texture",
+   "Jogo Ground Volcano 2",
+   "17535583394",
+   "https://jjsbuilder.com/jjs-mesh-ids/"
+  ],
+  [
+   "image",
+   "It&#x27;s Time We End",
+   "120620795257909",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ],
+  [
+   "image",
+   "Nah, I&#x27;d Win",
+   "103077730304317",
+   "https://jjsbuilder.com/jjs-image-ids/"
+  ]
+ ],
+ "verifiedInGame": false,
+ "gameBuild": null,
+ "blobs": [
+  "5c1c82c0c95e651727c56cac1b33862f7cb9f2ee",
+  "b8674cf7b4d57784df9f077b3182fa33a17a8454"
+ ],
+ "nodes": {
+  "source": "https://jjsbuilder.com/guides/jjs-skill-builder-nodes/",
+  "Hitbox": [
+   "position",
+   "size",
+   "damage",
+   "stun",
+   "attack type",
+   "blockability",
+   "Link User"
+  ],
+  "Projectile": "движение объекта от пользователя",
+  "Grab": "захват и перемещение либо удержание цели",
+  "Counter": "временное окно реакции",
+  "Velocity": "изменение движения цели или пользователя"
+ },
+ "particleTest": {
+  "source": "https://jjsbuilder.com/guides/jjs-particle-emitter-guide/",
+  "Duration": 0,
+  "Emit Count": 5,
+  "limb": "Torso"
+ },
+ "mapAttributes": {
+  "Character": [
+   "MoveNameFt",
+   "MoveName",
+   "IMG",
+   "Flip",
+   "Dict"
+  ],
+  "Moveset": [
+   "MoveName",
+   "CD",
+   "Key",
+   "Flip",
+   "MoveNameFt",
+   "ToolTip",
+   "Dict"
+  ],
+  "Special": [
+   "MoveNameFt",
+   "CD",
+   "Dict"
+  ],
+  "Awakening": [
+   "MoveNameFt",
+   "CD",
+   "OutfitDelay",
+   "Dict"
+  ],
+  "Mesh": [
+   "IMG",
+   "Mesh",
+   "DMG"
+  ]
+ },
+ "retrieved": "2026-12-13"
+}

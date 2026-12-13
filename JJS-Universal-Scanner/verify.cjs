@@ -1,0 +1,30 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const {analyze}=require('./scan.cjs'),{graph,build}=require('./index.cjs');
+const id='9876543210123456789';
+const input=n=>Buffer.from(JSON.stringify({LogicBlocks:{Blocks:[
+ {Name:'test1',SourceId:1,Attributes:{O:'test',Dict:JSON.stringify({DATA:'{"SoundId":'+id+'}',n})}},
+ {Name:'test2',SourceId:2,Attributes:{I:'test'}}],References:[{TargetSourceId:2}]}}));
+const a=analyze(input(0));
+assert.equal(a.assets[0].id,id);
+assert.equal(a.nested.length,2);
+assert.deepEqual(analyze(Buffer.from(a.code)).body,input(0));
+assert.throws(()=>analyze(Buffer.from('AAAA')),/envelope/);
+assert.equal(analyze(Buffer.from('{"Dict":"?"}')).summary.warnings.length,1);
+assert.deepEqual(graph(a.root).possibleGroups,[[0,1]]);
+assert.deepEqual(graph(a.root).links[0].indices,[1]);
+assert.equal(graph({Blocks:[{SourceId:1},{SourceId:1}]}).issues.length,1);
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'jjs-'));
+for(const k of ['inputs','frames'])fs.mkdirSync(path.join(dir,k));
+for(const [i,n] of [0,0,1].entries())fs.writeFileSync(path.join(dir,'inputs','Map_'+i+'.json'),input(n));
+build(dir);
+const out=fs.readdirSync(dir).find(k=>k.startsWith('index-'));
+const read=k=>JSON.parse(fs.readFileSync(path.join(dir,out,k+'.json')));
+assert.equal(read('manifest').duplicateFiles,1);
+assert.equal(read('002-changes').length,0);
+assert.ok(read('003-changes').length>0);
+assert.equal(read('preset_candidates').length,2);
+assert.equal(read('coverage').find(x=>x.category==='Map').exports,3);
+assert.equal(read('search')[id].length,2);
+assert.equal(read('errors').length,0);
+console.log('15 checks passed');
