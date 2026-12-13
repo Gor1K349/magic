@@ -1,9 +1,17 @@
-# Aftermath 0.4.7 - test candidate
+# Aftermath 0.4.8 - test candidate
 
 Target: Roblox place 112237800564065, observed build 353. Stable main and the JJS scripts are unchanged.
 
 Build: `node aftermath-esp/build.cjs` (Node.js; no npm dependencies). Generated standalone entry: `aftermath-esp/script.luau`. Sources: main, ui, extras, inventory, targeting, configs. probe-events is a separate bounded diagnostic capture.
 
+
+## 0.4.8 character-ray collision profile and obstructed-lead fallback
+
+Root cause measured on build 355: visible character parts use AntiClipGroup, which does not collide with the Default ray group. Thus CanQuery=true did not make them hittable by the old trigger ray. The temporary Default-group target could be hit while actual character meshes were skipped. Both visibility and trigger rays now use BulletGroup; startup validates its compatibility with AntiClipGroup and Default world geometry, pausing automation with a clear error if that profile is unavailable. An actual physics regression reproduced the Default miss, confirmed the BulletGroup body hit, and confirmed that a Default-group wall still blocks the corrected ray.
+
+A visible current target remains eligible when its predicted lead point is blocked: aim falls back to the visible current position and hides the invalid lead marker. Regression coverage includes an obstructed lead with an unobstructed current position. Trigger diagnostics now expose the exact center-ray object and hit distance when it fails to resolve a body.
+
+During the actual build 355 client check, a temporary local target triggered 10 real MouseButton1 InputBegan events and 10 InputEnded events; the user confirmed the resulting fist attacks. The temporary target was removed. The user also confirmed camera tracking on an actual player. Weapon firing against a live player remains unverified because the user had only Fists during this check. These observations supersede earlier isolated input-counter tests; they do not prove every target or weapon works.
 
 ## 0.4.7 independent automatic / hold activation
 

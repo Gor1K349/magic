@@ -3,6 +3,22 @@ return function(D)
 local M,C,U=D.Make,D.Connect,D.UI
 local P=game:GetService("Players");local I=game:GetService("UserInputService")
 local me=P.LocalPlayer
+-- Measured in build 355: Default ignores the AntiClipGroup character meshes.
+local RAY_PROFILE={Group="BulletGroup",BodyGroup="AntiClipGroup",Ready=false,Reason="Ray collision profile unavailable"}
+do
+    local ok,valid=pcall(function()
+        local physics=game:GetService("PhysicsService")
+        return physics:CollisionGroupsAreCollidable(RAY_PROFILE.Group,RAY_PROFILE.BodyGroup)
+            and physics:CollisionGroupsAreCollidable(RAY_PROFILE.Group,"Default")
+    end)
+    RAY_PROFILE.Ready=ok and valid==true
+end
+local function rayParams()
+    if not RAY_PROFILE.Ready then return nil end
+    local params=RaycastParams.new();params.FilterType=Enum.RaycastFilterType.Exclude
+    params.CollisionGroup=RAY_PROFILE.Group
+    return params
+end
 local F={Aim=false,Trigger=false,MouseAim=type(mousemoverel)=="function",InputGain=1,LeadPoint=false,Skeleton=false,Info=false,Visibility=true,Cars=false,AutoPrediction=true,Scanner=false,ScannerX=20,ScannerY=300,ScannerRange=500,
     Smooth=8,VelocityResponse=8,LeadMs=0,BulletSpeed=0,Drop=0,Reaction=120,TriggerDelay=160,
     Range=250,Minimum=0,InfoFOV=180,TextSize=14,TextX=0,TextY=0,TargetPart="Head",IndependentTrigger=false,TriggerFOV=35,
@@ -149,7 +165,7 @@ local function rig(c)
 end
 local function visible(c,pos,origin)
     rayCount=rayCount+1
-    local params=RaycastParams.new();params.FilterType=Enum.RaycastFilterType.Exclude
+    local params=rayParams();if not params then return false end
     local exclude={workspace.CurrentCamera}
     if me.Character then table.insert(exclude,me.Character)end
     if localBody then table.insert(exclude,localBody)end
@@ -219,6 +235,7 @@ function F.InFOV(cam,position,radius)
     return on and p.Z>0 and (Vector2.new(p.X,p.Y)-cam.ViewportSize*.5).Magnitude<=radius
 end
 local function pauseReason()
+    if not RAY_PROFILE.Ready then return RAY_PROFILE.Reason end
     if me:GetAttribute("Dead")==true then return "Character dead: paused"end
     if U.MenuActive()then return "Menu open: paused"end
     if not U.Focused then return "Game window inactive"end
@@ -349,7 +366,7 @@ function F.ModelFromHit(part)
     end
 end
 local function crosshairTarget(cam)
-    local params=RaycastParams.new();params.FilterType=Enum.RaycastFilterType.Exclude
+    local params=rayParams();if not params then return nil end
     local exclude={cam};if me.Character then table.insert(exclude,me.Character)end
     if localBody then table.insert(exclude,localBody)end
     if localCollider and localCollider.Parent then table.insert(exclude,localCollider.Parent)end
@@ -358,10 +375,10 @@ local function crosshairTarget(cam)
     local hit=workspace:Raycast(cam.CFrame.Position,cam.CFrame.LookVector*F.Range*D.Units(),params)
     if not hit then return nil end
     local model=F.ModelFromHit(hit.Instance)
-    if not model then return nil end
+    if not model then return nil,hit end
     local distance=hit.Distance/D.Units()
-    if distance<F.Minimum or distance>F.Range then return nil end
-    return {Model=model,Part=hit.Instance,Position=hit.Position,Distance=distance,Visible=true}
+    if distance<F.Minimum or distance>F.Range then return nil,hit end
+    return {Model=model,Part=hit.Instance,Position=hit.Position,Distance=distance,Visible=true},hit
 end
 function F.Render(dt)
     local cam=workspace.CurrentCamera;if not cam then release();return end
@@ -390,6 +407,8 @@ function F.Render(dt)
     visibleText.TextColor3=not visibilityTarget and Color3.fromRGB(170,170,180)or visibilityTarget.Visible and Color3.fromRGB(80,235,115)or Color3.fromRGB(245,70,70)
     visibleText.Position=UDim2.fromOffset(center.X-100+F.TextX,center.Y+45+F.TextY);visibleText.TextSize=F.TextSize
     local ballistic=target and predict(target.Model,target.Position,cam)
+    -- An obstructed lead point must not suppress a currently visible body.
+    if ballistic and not visible(target.Model,ballistic,cam.CFrame.Position)then ballistic=nil end
     local predicted=ballistic or (target and target.Position)
     lead.Visible=F.LeadPoint and ballistic~=nil
     local targetModel=target and target.Model
@@ -399,8 +418,8 @@ function F.Render(dt)
         Reason=target and "Visible target in FOV"or "No visible target in FOV",PredictionConfigured=F.AutoPrediction and automatic.Valid or F.LeadMs>0 or F.BulletSpeed>0,NotificationSources=notificationSources}
     local reason=not F.Aim and "Aim OFF"or pauseReason()or not held and "Hold the assigned aim bind"or not target and "No visible body in FOV"or "Reaction delay"
     if held and target and predicted and os.clock()-selectedAt>=F.Reaction/1000 then
-        -- Check the predicted path as well; never aim through an obstacle to the lead point.
-        if visible(target.Model,predicted,cam.CFrame.Position)then
+        -- Current-position visibility was checked above; the lead path is checked separately.
+        if target.Visible then
             local alpha=1-math.exp(-F.Smooth*dt)
             local inputOK,inputProblem=true,nil
             if F.MouseAim then
@@ -428,7 +447,8 @@ function F.Render(dt)
     local triggerActive=F.Trigger and activated("TriggerHold")
     local now=os.clock()
     if pressed and (now>=releaseAt or not triggerActive)then release()end
-    local tt=triggerActive and crosshairTarget(cam)or nil
+    local tt,triggerHit
+    if triggerActive then tt,triggerHit=crosshairTarget(cam)end
     local status=not F.Trigger and "Trigger OFF"or pauseReason()or not triggerActive and "Hold the assigned trigger bind"
         or not tt and "Crosshair is not on a visible body"or automatic.Reloading and "Reloading"
         or automatic.Ammo~=nil and automatic.Ammo<=0 and "Magazine empty"
@@ -445,6 +465,8 @@ function F.Render(dt)
     end
     published.TriggerStatus=status;published.TriggerTarget=tt and tt.Model.Name
     published.TriggerPart=tt and tt.Part.Name
+    published.TriggerRayHit=triggerHit and triggerHit.Instance:GetFullName()
+    published.TriggerRayDistance=triggerHit and triggerHit.Distance
     published.ShotsSent=shotsSent;published.InputError=inputError
     if triggerStatus then triggerStatus.Text=status end
     automationText.Visible=not U.MenuActive()and (F.Aim or F.Trigger)
@@ -455,6 +477,7 @@ function F.Render(dt)
     feed.Size=UDim2.fromOffset(450,28+#rows*18)
 end
 function F.Inspect()
+    published.RayGroup=RAY_PROFILE.Group;published.RayProfileReady=RAY_PROFILE.Ready
     if lastAimPoint and workspace.CurrentCamera then local cam=workspace.CurrentCamera;local p=cam:WorldToViewportPoint(lastAimPoint);published.ObservedAimError=(Vector2.new(p.X,p.Y)-cam.ViewportSize*.5).Magnitude end
     published.MouseMoveAvailable=type(mousemoverel)=="function";published.Weapon=automatic;published.SelfResolved=localBody~=nil;published.IdentitySource="Unique collider proximity";published.CatalogReady=D.Items.Ready;published.Performance={Rays=rayCount,Selections=selectionCount};return published
 end

@@ -1,6 +1,6 @@
--- zero Aftermath 0.4.7 | public Instance profile: place 112237800564065/build 353.
+-- zero Aftermath 0.4.8 | public Instance profile: place 112237800564065/build 353.
 assert(game.PlaceId==112237800564065,"Aftermath: wrong place")
-local CONFIG={Version="0.4.7",StudsPerMeter=7,Radius=5000,GuiName="ZeroAftermathESP"}
+local CONFIG={Version="0.4.8",StudsPerMeter=7,Radius=5000,GuiName="ZeroAftermathESP"}
 local P=game:GetService("Players");local Run=game:GetService("RunService");local I=game:GetService("UserInputService")
 local G=game:GetService("GuiService");local me=P.LocalPlayer;assert(me,"Client required")
 local pg=me:WaitForChild("PlayerGui",15);assert(pg,"PlayerGui unavailable")
