@@ -30,12 +30,12 @@ local function widget(class,text,y,h)
     w.BackgroundColor3=Color3.fromRGB(43,68,59);w.TextColor3=Color3.new(1,1,1)
     w.Font=Enum.Font.Gotham;w.TextSize=14;w.TextWrapped=true;w.Text=text;w.Parent=panel;return w
 end
-widget("TextLabel","zero | Путь данных Workshop 0.1",8,30)
+widget("TextLabel","zero | Путь данных Workshop 0.2",8,30)
 local startButton=widget("TextButton","1. Подготовить проверку",46,36)
 local loadedButton=widget("TextButton","2. Мувсет загружен — сделать снимок",90,36)
-local saveButton=widget("TextButton","3. Навык использован — остановить и сохранить",134,42)
+local saveButton=widget("TextButton","3. Остановить и сохранить",134,42)
 local counter=widget("TextLabel","Ожидание подготовки",184,28)
-local hint=widget("TextLabel","Дождись ГОТОВО после кнопки 1. Затем один Workshop LOAD → кнопка 2 → один навык → кнопка 3. Build Mode не требуется.",220,105)
+local hint=widget("TextLabel","Дождись ГОТОВО после кнопки 1. Затем один Workshop LOAD → кнопка 2 → кнопка 3. Навыки и Build Mode для проверки LOAD не нужны.",220,105)
 local closeButton=widget("TextButton","Закрыть",342,34)
 gui.Parent=assert(player:FindFirstChild("PlayerGui"),"PlayerGui missing")
 local function status(text) if not state.closed then hint.Text=text end;print("[zero path] "..text) end
@@ -305,6 +305,71 @@ local function characterSnapshot()
     end
     return snapshot(data)
 end
+-- API declarations embedded in the supplied Potassium 1.8.0 editor name these
+-- readers. Treat that only as a hint: availability and failures are reported.
+-- Candidate contents are kept whole; registry traversal is deliberately shallow.
+local function hiddenSnapshot()
+    local out=own({Candidates=own({}),Errors=own({}),NilInstances=own({Available=false,ObjectsVisited=0}),
+        Registry=own({Available=false,DepthLimit=2,TablesVisited=0})})
+    local function candidate(value,origin,details)
+        local schema=shape(value);if not schema then return end
+        local ok,copy=pcall(snapshot,value)
+        if ok then out.Candidates[#out.Candidates+1]=own({Origin=origin,Schema=schema,Details=details,Value=copy})
+        else out.Errors[#out.Errors+1]=own({Origin=origin,Error=tostring(copy)}) end
+    end
+    if type(getnilinstances)=="function" then
+        local ok,objects=pcall(getnilinstances)
+        if ok and type(objects)=="table" then
+            out.NilInstances.Available=true
+            local seen,stack={},{}
+            for _,object in next,objects do if typeof(object)=="Instance" then stack[#stack+1]=object end end
+            while #stack>0 do
+                local object=table.remove(stack)
+                if not seen[object] then
+                    seen[object]=true;out.NilInstances.ObjectsVisited=out.NilInstances.ObjectsVisited+1
+                    local good,err=pcall(function()
+                        local info=own({Object=snapshot(object)})
+                        for key,value in pairs(object:GetAttributes()) do
+                            if key=="Dict" or key=="Data" or key=="DATA" or key=="Code" then
+                                candidate(value,"NilInstanceAttribute",own({Object=info.Object,Attribute=key}))
+                            end
+                        end
+                        if object:IsA("StringValue") then candidate(object.Value,"NilStringValue",info) end
+                        for _,child in ipairs(object:GetChildren()) do stack[#stack+1]=child end
+                    end)
+                    if not good then out.Errors[#out.Errors+1]=own({Origin="NilInstance",Error=tostring(err)}) end
+                    if out.NilInstances.ObjectsVisited%200==0 then task.wait() end
+                end
+            end
+        else out.NilInstances.Error=tostring(objects) end
+    else out.NilInstances.Error="getnilinstances unavailable" end
+    local registryReader=type(getreg)=="function" and getreg or(type(debug)=="table" and debug.getregistry)
+    if type(registryReader)=="function" then
+        local ok,registry=pcall(registryReader)
+        if ok and type(registry)=="table" then
+            out.Registry.Available=true
+            local seen,queue={},{{Value=registry,Depth=0,Path="registry"}}
+            while #queue>0 do
+                local entry=table.remove(queue);local value=entry.Value
+                if type(value)=="table" and not seen[value] and not framework(value) then
+                    seen[value]=true;out.Registry.TablesVisited=out.Registry.TablesVisited+1
+                    candidate(value,"RegistryTable",own({Path=entry.Path,Depth=entry.Depth}))
+                    if entry.Depth<out.Registry.DepthLimit then
+                        for key,child in next,value do
+                            if type(key)=="string" or type(key)=="number" then
+                                local path=entry.Path.."["..tostring(key).."]"
+                                if type(child)=="table" then queue[#queue+1]={Value=child,Depth=entry.Depth+1,Path=path}
+                                else candidate(child,"RegistryValue",own({Path=path,Depth=entry.Depth+1})) end
+                            end
+                        end
+                    end
+                    if out.Registry.TablesVisited%200==0 then task.wait() end
+                end
+            end
+        else out.Registry.Error=tostring(registry) end
+    else out.Registry.Error="getreg/debug.getregistry unavailable" end
+    return out
+end
 local function stage(name)
     local before=os.clock()
     status("Снимок "..name.."; дождись окончания.")
@@ -312,7 +377,7 @@ local function stage(name)
         state.report.Discoveries[#state.report.Discoveries+1]=own({Stage=name,Inventory=discover()})
         for _,row in ipairs(readSources()) do state.report.Sources[#state.report.Sources+1]=row end
     end
-    local result=own({Name=name,TimeOffset=state.clock and before-state.clock or 0,Character=characterSnapshot(),Memory=memorySnapshot(name)})
+    local result=own({Name=name,TimeOffset=state.clock and before-state.clock or 0,Character=characterSnapshot(),Memory=memorySnapshot(name),Hidden=hiddenSnapshot()})
     result.ScanDuration=os.clock()-before;state.report.Stages[#state.report.Stages+1]=result
     return result
 end
@@ -368,7 +433,7 @@ end
 function state.start()
     assert(not state.active and not state.report,"Проверка уже начата; сначала сохрани её")
     state.tableIds=setmetatable({},{__mode="k"});state.stringIds={};state.nextTableId=0;state.nextStringId=0;state.watched={}
-    state.report=own({Format="ZeroJJSDataPathProbeV1",Version="0.1.0",PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,
+    state.report=own({Format="ZeroJJSDataPathProbeV1",Version="0.2.0",PlaceId=game.PlaceId,PlaceVersion=game.PlaceVersion,
         Time=os.time(),Hooks=false,OutgoingRequests=0,RequiresControllers=false,RequiresDataModules=own({"SkillDefault","ListData"}),
         FullMovesetRecovered=false,Stages=own({}),Packets=own({}),Subscriptions=own({}),SkippedCallbacks=own({}),Scopes=own({}),Errors=own({}),Discoveries=own({})})
     state.report.Discovery=discover();state.report.Sources=readSources();state.report.Schemas=readSchemas()
@@ -380,7 +445,7 @@ end
 function state.markLoaded()
     assert(state.active and not state.loaded,"Сначала кнопка 1; снимок после LOAD делается один раз")
     stage("AFTER_LOAD");state.loaded=true
-    status("Снимок после LOAD готов. Теперь используй ОДИН обычный навык (лучше с телепортом или снарядом), дождись конца и нажми 3.")
+    status("Снимок после LOAD готов. Для поиска определения навыки не нужны: нажми 3. Для отдельной проверки исполнения можно использовать один навык перед сохранением.")
 end
 local function writePending()
     local p=state.pending
@@ -398,7 +463,7 @@ function state.save()
         state.stopOffset=state.stopOffset or(state.clock and os.clock()-state.clock or 0)
         disconnect()
         if not state.finalStage then
-            local result=stage(state.loaded and "AFTER_SKILL" or "STOPPED_WITHOUT_LOAD_MARKER")
+            local result=stage(state.loaded and "FINAL" or "STOPPED_WITHOUT_LOAD_MARKER")
             state.finalStage=result
         end
         state.report.LoadMarkerRecorded=state.loaded or false
